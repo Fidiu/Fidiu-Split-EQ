@@ -69,7 +69,10 @@ public:
         { auto hr = hp().toFloat(); if (both) { g.setColour(p.green.withAlpha(0.9f)); g.fillRoundedRectangle(hr, 5.0f); } else hl(hp(), 3); headphones(g, juce::Rectangle<float>(0, 0, 12.0f, 11.0f).withCentre(hr.getCentre()), both ? p.bg : p.text2); }
         hl(cl(), 4); { auto c = cl().toFloat().getCentre(); g.setColour(p.text2); g.drawLine(c.x - 3.5f, c.y - 3.5f, c.x + 3.5f, c.y + 3.5f, 1.4f); g.drawLine(c.x - 3.5f, c.y + 3.5f, c.x + 3.5f, c.y - 3.5f, 1.4f); }
         // row 2 (bands with a gain): Gain of the node this bubble belongs to (Transient / Tonal / combined)
-        if (hasG()) { hl(gr(), 8); const double gv = stream == 1 ? b.nG : b.tG; g.setColour(stream == 0 ? transColour(p) : (stream == 1 ? tonalColour(p) : p.text)); g.setFont(mono(11.5f)); g.drawText("Gain: " + juce::String(gv >= 0 ? "+" : "") + juce::String(gv, 1) + " dB", gr(), juce::Justification::centred); }
+        if (hasG()) { hl(gr(), 8); const double gv = stream == 1 ? b.nG : b.tG; g.setColour(stream == 0 ? transColour(p) : (stream == 1 ? tonalColour(p) : p.text)); g.setFont(mono(11.5f)); { const bool dynOn = stream == 1 ? b.dNon : b.dTon; const double d = stream == 1 ? b.grN : b.grT;   // live dynamic gain next to the static one
+              juce::String t = "Gain: " + juce::String(gv >= 0 ? "+" : "") + juce::String(gv, 1);
+              if (dynOn && std::abs(d) >= 0.05) { const double lv = gv + d; t += " (" + juce::String(lv >= 0 ? "+" : "") + juce::String(lv, 1) + ")"; g.setFont(mono(10.5f)); }
+              g.drawText(t + " dB", gr(), juce::Justification::centred); } }
         // row 2 / 3: Q
         hl(qr(), 1); g.setColour(p.text); g.setFont(mono(11.5f)); g.drawText("Q: " + juce::String(b.q, 3), qr(), juce::Justification::centred);
         // row 3: shape icon, slope (cuts) or name, stepper (cuts), chevron

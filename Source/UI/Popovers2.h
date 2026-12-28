@@ -552,6 +552,7 @@ public:
         harmSeg.onChange = [this](int i) { band().harm.commit((float) i); cx.commit(); repaint(); };
         holdSeg.setItems({ tr("Hold", "\310\233ine"), tr("Back to 0 dB", "Revino la 0 dB") }); holdSeg.setSmall(true); holdSeg.setAccents({ pal().violet, pal().violet });
         holdSeg.onChange = [this](int i) { cx.ps.g.pfHold.commit((float) i); cx.commit(); };
+        for (auto* sg : { &rangeSeg, &harmSeg, &holdSeg }) addAndMakeVisible(*sg);   // the three segmented selectors (Source, Harmonic, No clear note)
         for (auto* sl : { &fine, &lo, &hi, &glide, &sens }) { sl->accent = pal().violet; addAndMakeVisible(*sl); }
         fine.setRange(-100, 100, 0, 1);  fine.onInput = [this](double v) { band().fine.commit((float) v); cx.commit(); repaint(); };
         lo.setRange(std::log10(20.0), std::log10(10000.0), std::log10(30.0), 0);  lo.onInput = [this](double v) { band().fLo.commit((float) std::round(std::pow(10.0, v) * 10.0) / 10.0f); cx.commit(); repaint(); };

@@ -23,7 +23,7 @@ public:
     static constexpr float kPianoH = 22.0f;
     static constexpr float kRightPad = 16.0f;   // like the 14 px on the left: the plot runs on up to the meters; the dB labels are drawn over its right end (the reference)
     struct BV {
-        bool on = false, placed = false, split = false; int type = 0; double freq = 1000, q = 1, tG = 0, nG = 0; int slope = 1;
+        bool on = false, placed = false, split = false, fol = false; int type = 0; double fStatic = 1000, freq = 1000, q = 1, tG = 0, nG = 0; int slope = 1;
         bool dTon = false, dNon = false; double grT = 0, grN = 0, rngT = 0, rngN = 0, ceilT = 0, ceilN = 0;
     };
 
@@ -83,9 +83,10 @@ public:
     static float specAxisOffset(float H, double db) { return specOffset(H, db); }   // for the level meters (same pixel axis)
     int multiCount() const noexcept { int n = 0; for (int i = 0; i < kNumBands; ++i) n += (int) isMulti(i); return n; }
     // position of the node of one stream (0 Transient, 1 Tonal, -1 combined / no gain)
-    juce::Point<float> handlePosition(int band, int stream = -1) const {
+    // anchor = true: where the Pitch Follow band is NOT moving (its FREQ parameter): the node bubble is placed there so it stays still
+    juce::Point<float> handlePosition(int band, int stream = -1, bool anchor = false) const {
         const auto& b = bv[(size_t) band]; const double g = b.type <= 2 ? (stream == 1 ? b.nG : b.tG) * nodeK(b.type) : 0.0;
-        return { xOf(b.freq), yOf(g) };
+        return { xOf(anchor ? b.fStatic : b.freq), yOf(g) };
     }
     // stream (0 Transient, 1 Tonal, -1 combined) the quick-edit bubble of this band refers to: the node being dragged, else the node nearest to the cursor
     int bubbleStream(int band) const {
@@ -94,7 +95,7 @@ public:
         for (auto& h : handles()) if (h.i == band) { const float d = std::hypot(h.x - hover.x, h.y - hover.y); if (d < bd) { bd = d; best = (h.s == 0 || h.s == 1) ? h.s : -1; } }
         return best;
     }
-    float xCentre(int band) const { return xOf(bv[(size_t) band].freq); }
+    float xCentre(int band) const { return xOf(bv[(size_t) band].fStatic); }   // the inspector is placed by the FREQ parameter, not by the followed note: it stays still while a band follows
     float currentRange() const noexcept { return curRange; }
     bool grabOn() const noexcept { return grab.on; }   // Spectrum Grab is active: the small floating node bubble stays hidden
 
@@ -518,7 +519,7 @@ private:
     float grabPrevCurX = 0.0f; int grabCurDir = 0;
     std::vector<Peak> grabCand;   // new peaks waiting (>= ~0.4 s) before they get a label
     struct Drag {
-        enum Kind { None, Band, Zoom, Range } kind = None; int i = 0, s = 0; char mode = 'S'; float dx = 0, dy = 0, g0 = 0, t0 = 0, n0 = 0, x0 = 0, y0 = 0; double f0 = 1000, v0 = 10, v1 = 20000, fc = 1000;
+        enum Kind { None, Band, Zoom, Range } kind = None; int i = 0, s = 0; char mode = 'S'; float dx = 0, dy = 0, g0 = 0, t0 = 0, n0 = 0, x0 = 0, y0 = 0; double f0 = 1000, v0 = 10, v1 = 20000, fc = 1000, fine0 = 0;
         bool moved = false, created = false, fromGrab = false; struct Other { int i; float f, t, n; }; std::vector<Other> others;
         bool active() const { return kind != None; }
     } drag;
@@ -659,6 +660,7 @@ private:
         for (int i = 0; i < kNumBands; ++i) {
             auto& h = ps.b[(size_t) i]; auto& b = bv[(size_t) i];
             b.on = h.on.getBool(); b.placed = b.on || h.placed.getBool(); b.split = h.split.getBool(); b.type = h.type.getInt(); b.freq = h.freq.get();
+            b.fStatic = b.freq; b.fol = h.follow.getBool();
             { const float ff = h.follow.getBool() ? proc.bandFollowFreq[(size_t) i].load(std::memory_order_relaxed) : 0.0f; if (ff > 1.0f) b.freq = ff; }   // Pitch Follow: node, curve and labels sit on the frequency the band is following right now b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();
             b.dTon = h.dynT.on.getBool(); b.dNon = h.dynN.on.getBool();
             b.rngT = h.dynT.range.get(); b.rngN = h.dynN.range.get(); b.ceilT = h.dynT.ceiling.get(); b.ceilN = h.dynN.ceiling.get();
@@ -1754,7 +1756,7 @@ private:
     }
     void openGestures(int i, const std::vector<int>& others) {
         closeGestures(); auto& b = ps.b[(size_t) i];
-        for (PH* q : { &b.freq, &b.tGain, &b.nGain, &b.q }) { q->begin(); openG.push_back({ *q, 0.0f }); }
+        for (PH* q : { &b.freq, &b.tGain, &b.nGain, &b.q, &b.fine }) { q->begin(); openG.push_back({ *q, 0.0f }); }
         for (int o : others) { auto& c = ps.b[(size_t) o]; for (PH* q : { &c.freq, &c.tGain, &c.nGain }) { q->begin(); openG.push_back({ *q, 0.0f }); } }
     }
     void closeGestures() { for (auto& g : openG) g.first.end(); openG.clear(); }
@@ -1762,7 +1764,7 @@ private:
         const auto& b = bv[(size_t) h.i]; Drag d; d.kind = Drag::Band; d.i = h.i; d.s = h.s; d.moved = false; d.dx = pt.x - h.x; d.dy = pt.y - h.y;
         d.mode = 'S';
         if (h.s < 2) d.mode = h.stacked ? (e.mods.isShiftDown() ? 'T' : (e.mods.isAltDown() ? 'N' : 'B')) : (e.mods.isShiftDown() ? 'B' : (h.s == 0 ? 'T' : 'N'));
-        d.g0 = h.s == 0 ? (float) b.tG : (h.s == 1 ? (float) b.nG : 0.0f); d.t0 = (float) b.tG; d.n0 = (float) b.nG; d.f0 = b.freq;
+        d.g0 = h.s == 0 ? (float) b.tG : (h.s == 1 ? (float) b.nG : 0.0f); d.t0 = (float) b.tG; d.n0 = (float) b.nG; d.f0 = b.freq; d.fine0 = ps.b[(size_t) h.i].fine.get();
         std::vector<int> oth;
         for (int i = 0; i < kNumBands; ++i) if (isMulti(i) && i != h.i && bv[(size_t) i].on) { oth.push_back(i); d.others.push_back({ i, (float) bv[(size_t) i].freq, (float) bv[(size_t) i].tG, (float) bv[(size_t) i].nG }); }
         if (h.s == 3) d.mode = 'L';   // combined node: Transient and Tonal always move together (a normal EQ node)
@@ -1772,7 +1774,8 @@ private:
     void dragBand(juce::Point<float> pt) {
         auto& b = ps.b[(size_t) drag.i]; const int type = b.type.getInt();
         const double f = std::clamp(fOf(pt.x - drag.dx), 10.0, 30000.0); const float fr = (float) f;   // no rounding while dragging: smooth on the log axis (the parameter itself snaps to 0.1 Hz)
-        if (!drag.fromGrab) b.freq.set(fr);   // a band dragged out of a Grab peak keeps the peak's frequency: only the gain follows the cursor
+        if (b.follow.getBool() && !drag.created) b.fine.set((float) std::clamp(drag.fine0 + 1200.0 * std::log2(f / std::max(1.0, drag.f0)), -100.0, 100.0));   // a following band: horizontal drag = Fine (cents), the note decides the frequency
+        else if (!drag.fromGrab) b.freq.set(fr);   // a band dragged out of a Grab peak keeps the peak's frequency: only the gain follows the cursor
         if (hasGain(type)) {
             const float db = std::clamp(std::round(dbOf(pt.y - drag.dy) / (float) nodeK(type) * 10.0f) / 10.0f, -30.0f, 30.0f), d = db - drag.g0;
             if (drag.mode == 'L') { b.tGain.set(db); b.nGain.set(db); }

@@ -543,7 +543,7 @@ void FidiuSplitEQAudioProcessorEditor::updateBubble() {
     bubble->dragFollow = plotDrag;   // click-through while following a dragged node
     // stays (power shown red) after the band is disabled so it can be re-enabled
     if (bubble->band >= 0 && bubble->isVisible()) {
-        const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band, bubble->stream);
+        const auto pb = plot->getBounds(); const auto hp = plot->handlePosition(bubble->band, bubble->stream, true);
         const int W = NodeBubble::kW, H = bubble->heightNow();
         // dynamic placement: above / below / right / left of the node, whichever hides the least (other nodes, band panel, plot edges)
         const float hx = (float) pb.getX() + hp.x, hy = (float) pb.getY() + hp.y, gap = 13.0f, gapBelow = 14.0f, gapSide = 24.0f;   // the pointer tip sits ~13 px from the node centre
