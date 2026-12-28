@@ -15,6 +15,7 @@
 #include "DSP/SmartAnalyzeEngine.h"
 #include "DSP/LinearPhaseEngine.h"
 #include "DSP/PitchTracker.h"
+#include "DSP/UnmaskEngine.h"
 
 class FidiuSplitEQAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::AudioProcessorValueTreeState::Listener {
 public:
@@ -147,6 +148,22 @@ public:
     void pushAnalyzeSpectrumFromUI();
     void applyAnalyzedBandPlan(const fidiu::AnalyzedBandPlan& plan, float strengthPct);
 
+    // ---- Unmask (V3): the track on the external sidechain is kept clear. After a 5 s listening period up to 8 dynamic cuts (Bell, External sidechain, In-Band) are placed on free bands 13..24:
+    //      this track gives way only where the sidechain is loud. Rows can be switched on / off one by one; Undo restores the state from before the analysis.
+    struct UnmaskRow { int band = 12; double freqHz = 1000.0, q = 1.4, baseRangeDb = 2.0, score = 0.0; bool enabled = true; };
+    fidiu::UnmaskEngine unmask;
+    std::atomic<float> unmaskStrengthPct{ 60.0f }, unmaskReleaseMs{ 120.0f };
+    std::atomic<int> unmaskMaxBands{ 6 };
+    void startUnmask();
+    bool consumeUnmaskReady();                                   // message thread (editor timer): true once when a listening period just ended and its result was applied
+    int getUnmaskRowCount() const noexcept { return unmaskCount; }
+    const UnmaskRow& getUnmaskRow(int i) const noexcept { return unmaskRows[(size_t) juce::jlimit(0, 7, i)]; }
+    int getUnmaskInfo() const noexcept { return unmaskInfo; }    // 0 none, 1 = no free band among 13..24
+    void setUnmaskRowEnabled(int i, bool on);
+    void reapplyUnmask();                                        // Strength / Release changed
+    void undoUnmask();
+    bool canUndoUnmask() const noexcept { return unmaskCount > 0 && preUnmaskSnapshot.isValid(); }
+
 private:
     struct CachedBandParams {
         std::atomic<float>* on = nullptr;
@@ -249,6 +266,7 @@ public:
 private:
     fidiu::StructuralSplitter64 splitter;
     std::array<fidiu::DynamicSplitBand64, fidiu::kNumBands> bands;
+    std::array<UnmaskRow, 8> unmaskRows{}; int unmaskCount = 0, unmaskInfo = 0; bool unmaskPending = false; juce::ValueTree preUnmaskSnapshot;
     fidiu::PitchTracker pitchTracker; bool pitchRunning = false;
     std::array<double, fidiu::kNumBands> followLog{}, followAmt{}; std::array<bool, fidiu::kNumBands> followHave{};   // per band: smoothed ln(Hz) of the followed frequency, and the 0..1 "Return to 0 dB" fade
     std::array<std::array<double, 40>, fidiu::kNumBands> lastBandKey{}; std::array<bool, fidiu::kNumBands> bandKeyValid{};   // configure() is skipped while a band's parameters are unchanged

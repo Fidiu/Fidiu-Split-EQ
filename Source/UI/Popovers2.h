@@ -186,6 +186,8 @@ public:
                 "Folderul Widening are preseturi pentru a l\304\203rgi un sunet. O surs\304\203 MONO nu are Side, deci Width nu o poate l\304\203rgi: preseturile Mono \303\256mpart spectrul \303\256n regiuni \310\231i panoreaz\304\203 regiunile vecine de p\304\203r\310\233i opuse (panoramare pe frecven\310\233\304\203), f\304\203r\304\203 \303\256nt\303\242rziere, deci f\304\203r\304\203 comb filtering; sub aproximativ 150 Hz totul r\304\203m\303\242ne \303\256n centru. Pan-ul r\304\203m\303\242ne la maximum 70 %, deci suma mono se schimb\304\203 cu mai pu\310\233in de 1 dB. Fiecare instrument are regiunile lui, \303\256n trei intensit\304\203\310\233i: Subtle, Medium, Wide. Preseturile Stereo sunt pentru surse deja stereo: cresc Width pe regiuni (Mid scade pu\310\233in, Side cre\310\231te), p\304\203streaz\304\203 basul mono cu un low cut pe Side \310\231i, unde se potrive\310\231te, l\304\203rgesc fluxul Tonal mai mult dec\303\242t Transient, ca lovitura s\304\203 r\304\203m\303\242n\304\203 \303\256n centru. Nu folosi preseturile Stereo pe o surs\304\203 mono: Width n-o poate l\304\203rgi \310\231i doar \303\256i coboar\304\203 nivelul. Dac\304\203 Smart Analyze g\304\203se\310\231te o surs\304\203 mono, te trimite aici. Intensitatea e un punct de plecare: judec-o dup\304\203 ureche \310\231i verific\304\203 \303\256n mono."));
             body.add("", "Pitch Follow", tr("Pitch Follow makes a band follow the note that is playing. Click Follow under the filter type of a band: the window sets the source range (Bass 20-300 Hz, Voice 80-1000 Hz, Lead 200-2000 Hz), the harmonic (x1 = the fundamental, x2 = the 2nd harmonic ... x8), fine tuning in cents and a lower and an upper limit the band never leaves. The detector listens to the Tonal stream, so clicks and noise do not move the band. Glide sets how fast the band moves to a new note, Sensitivity how readily a weak or noisy note is accepted. With no clear note the band either holds its last frequency or fades back to 0 dB. On the graph a violet line marks the detected note, small ticks its harmonics (the band's one is highlighted) and a chip shows note, Hz and confidence; while a band follows, its FREQ knob becomes HARM. On test signals a new bass note is locked in 55 to 70 ms, so the band moves just after the attack. In Linear Phase the filters cannot move in real time: the band stays where it was. The Pitch Follow folder has starting points for bass, 808, voice, lead and pluck.",
                 "Pitch Follow face o band\304\203 s\304\203 urm\304\203reasc\304\203 nota care se c\303\242nt\304\203. Apas\304\203 Follow sub tipul de filtru al unei benzi: fereastra alege domeniul sursei (Bass 20-300 Hz, Voice 80-1000 Hz, Lead 200-2000 Hz), armonica (x1 = fundamentala, x2 = armonica a 2-a ... x8), acordajul fin \303\256n cen\310\233i \310\231i o limit\304\203 de jos \310\231i una de sus pe care banda nu le dep\304\203\310\231e\310\231te. Detectorul ascult\304\203 fluxul Tonal, deci clicurile \310\231i zgomotul nu mi\310\231c\304\203 banda. Glide stabile\310\231te c\303\242t de repede se mut\304\203 banda la o not\304\203 nou\304\203, Sensibilitate c\303\242t de u\310\231or e acceptat\304\203 o not\304\203 slab\304\203 sau zgomotoas\304\203. F\304\203r\304\203 o not\304\203 clar\304\203, banda fie \303\256\310\231i \310\233ine ultima frecven\310\233\304\203, fie revine la 0 dB. Pe grafic o linie violet arat\304\203 nota detectat\304\203, liniu\310\233e mici armonicele ei (cea a benzii e eviden\310\233iat\304\203) \310\231i o etichet\304\203 d\304\203 nota, Hz \310\231i \303\256ncrederea; c\303\242t timp o band\304\203 urm\304\203re\310\231te, butonul ei FREQ devine HARM. Pe semnale de test, o not\304\203 nou\304\203 de bas e prins\304\203 \303\256n 55\342\200\22370 ms, deci banda se mut\304\203 imediat dup\304\203 atac. \303\216n Linear Phase filtrele nu se pot mi\310\231ca \303\256n timp real: banda r\304\203m\303\242ne unde era. Folderul Pitch Follow are puncte de plecare pentru bas, 808, voce, lead \310\231i pluck."));
+            body.add("", "Unmask", tr("Unmask keeps another track clear. Send that track to this one through the external sidechain (FL Studio: Mixer, select this track, right-click the other track's send arrow = Sidechain to this track). Click Unmask in the top bar, then Analyze 5 s while both play. The plugin finds where both are loud at the same time and puts up to 8 dynamic bands (violet) on bands 13-24: this track gives way only while the sidechain is loud there. Strength scales the cut, Release sets how fast it lets go, each row has its own On / Off, Undo restores everything.",
+                "Unmask las\304\203 loc unei alte piste. Trimite pista respectiv\304\203 spre aceasta prin sidechain-ul extern (FL Studio: Mixer, selectezi aceast\304\203 pist\304\203, click dreapta pe s\304\203geata de send a celeilalte = Sidechain to this track). Apas\304\203 Unmask \303\256n bara de sus, apoi Analyze 5 s cu ambele pe play. Pluginul g\304\203se\310\231te unde sunt tare \303\256n acela\310\231i timp \310\231i pune p\303\242n\304\203 la 8 benzi dinamice (violet) pe benzile 13-24: aceast\304\203 pist\304\203 cedeaz\304\203 doar c\303\242nd sidechain-ul e tare acolo. Strength scaleaz\304\203 t\304\203ierea, Release alege c\303\242t de repede las\304\203, fiecare r\303\242nd are On / Off, Undo readuce totul."));
             body.add("", tr("Presets", "Preseturi"), tr("Click the preset name for a menu with one submenu per category (EDM, Hip-Hop & Trap, Rock & Metal, 808, Fix, ...), then User and Browse / Search. The preset browser has two columns: categories on the left (Default, User Presets, then the factory categories) and the presets of the selected category on the right, without the category name repeated. Typing in Search looks through all categories at once. 'Save user preset' stores your own settings; the arrows next to the name step through the factory list. The Templates category holds Flat 5 / 6 / 7: 5, 6 or 7 flat (0 dB) bands already on the graph, Low Shelf first, High Shelf last and Bells between, as a starting point. At the bottom of the preset menu, Save overwrites the active user preset and Save as... asks for a name. Your own presets can be deleted (with a confirmation) from User > Delete... or by right-clicking them in the browser; factory presets can never be deleted.",
                 "Click pe numele presetului deschide un meniu cu c\303\242te un submeniu pe categorie (EDM, Hip-Hop & Trap, Rock & Metal, 808, Fix, ...), apoi User \310\231i R\304\203sfoie\310\231te / Caut\304\203. Browserul de preseturi are dou\304\203 coloane: categoriile \303\256n st\303\242nga (Default, User Presets, apoi categoriile din fabric\304\203) \310\231i presetele categoriei selectate \303\256n dreapta, f\304\203r\304\203 numele categoriei repetat. C\304\203utarea ia \303\256n calcul toate categoriile deodat\304\203. 'Salveaz\304\203 preset' p\304\203streaz\304\203 set\304\203rile tale; s\304\203ge\310\233ile de l\303\242ng\304\203 nume parcurg lista din fabric\304\203. Categoria Templates con\310\233ine Flat 5 / 6 / 7: 5, 6 sau 7 benzi plate (0 dB) deja pe grafic, Low Shelf la \303\256nceput, High Shelf la sf\303\242r\310\231it \310\231i Bell-uri la mijloc, ca punct de plecare. La baza meniului de preseturi, Salveaz\304\203 suprascrie presetul t\304\203u activ, iar Salveaz\304\203 ca... cere un nume. Presetele tale pot fi \310\231terse (cu confirmare) din User > \310\230terge... sau cu click dreapta pe ele \303\256n browser; presetele din fabric\304\203 nu pot fi \310\231terse niciodat\304\203."));
         } else if (t == 1) {
@@ -604,6 +606,90 @@ private:
     }
     BandHandles& band() { return cx.ps.b[(size_t) juce::jlimit(0, kNumBands - 1, cx.sel())]; }
     Ctx cx; FButton onBtn{ "", FButton::Flat }; FSeg rangeSeg, harmSeg, holdSeg; FSlider fine, lo, hi, glide, sens;
+};
+
+// ------------------------------------------------------------------------------------------------
+// UnmaskPop - Unmask (V3): listens to this track and to the external sidechain for 5 s, then places dynamic bands where the sidechain masks this track
+class UnmaskPop : public PopCard {
+public:
+    explicit UnmaskPop(Ctx c) : cx(c) {
+        goBtn.accent(pal().violet); addAndMakeVisible(goBtn);
+        goBtn.onClick = [this] { if (cx.proc.unmask.isListening()) return; cx.proc.startUnmask(); refresh(); };
+        undoBtn.setButtonText(tr("Undo", "Anuleaz\304\203")); undoBtn.accent(pal().amber); addAndMakeVisible(undoBtn);
+        undoBtn.onClick = [this] { cx.proc.undoUnmask(); cx.commit(); refresh(); };
+        for (auto* sl : { &strength, &maxB, &release }) { sl->accent = pal().violet; addAndMakeVisible(*sl); }
+        strength.setRange(0, 100, 60, 1); strength.onInput = [this](double v) { cx.proc.unmaskStrengthPct.store((float) v); cx.proc.reapplyUnmask(); repaint(); };
+        maxB.setRange(1, 8, 6, 1);        maxB.onInput = [this](double v) { cx.proc.unmaskMaxBands.store((int) std::lround(v)); repaint(); };
+        release.setRange(20, 500, 120, 1); release.onInput = [this](double v) { cx.proc.unmaskReleaseMs.store((float) v); cx.proc.reapplyUnmask(); repaint(); };
+        for (int i = 0; i < 8; ++i) {
+            auto& t = tog[(size_t) i]; t.accent(pal().violet); addChildComponent(t);
+            t.onClick = [this, i] { auto& r = cx.proc.getUnmaskRow(i); cx.proc.setUnmaskRowEnabled(i, !r.enabled); cx.commit(); refresh(); };
+        }
+        refresh();
+    }
+    static constexpr int kW = 394, kH = 500;
+    void refresh() {
+        auto& pr = cx.proc;
+        const bool listening = pr.unmask.isListening();
+        goBtn.setButtonText(listening ? tr("Listening...", "Ascult...") : tr("Analyze 5 s", "Analizeaz\304\203 5 s")); goBtn.setOn(listening);
+        undoBtn.setEnabled(pr.canUndoUnmask());
+        strength.setValue(pr.unmaskStrengthPct.load()); maxB.setValue(pr.unmaskMaxBands.load()); release.setValue(pr.unmaskReleaseMs.load());
+        const int n = pr.getUnmaskRowCount();
+        for (int i = 0; i < 8; ++i) {
+            auto& t = tog[(size_t) i]; const bool vis = i < n;
+            if (vis) { const bool on = pr.getUnmaskRow(i).enabled; t.setButtonText(on ? "On" : "Off"); t.setOn(on); }
+            if (t.isVisible() != vis) t.setVisible(vis);
+        }
+        repaint();
+    }
+    void resized() override {
+        const int W = getWidth(), x = 110, w = W - x - 62;
+        goBtn.setBounds(14, 62, W - 28, 26);
+        strength.setBounds(x, 112, w, 24); maxB.setBounds(x, 142, w, 24); release.setBounds(x, 172, w, 24);
+        for (int i = 0; i < 8; ++i) tog[(size_t) i].setBounds(W - 14 - 46, 238 + i * 24, 46, 20);
+        undoBtn.setBounds(14, kH - 40, 90, 26);
+    }
+    void paint(juce::Graphics& g) override {
+        PopCard::paint(g); const auto& pl = pal(); auto& pr = cx.proc; const int W = getWidth();
+        drawSection(g, "Unmask", juce::Rectangle<int>(14, 12, W - 28, 18));
+        const auto st = pr.unmask.state(); const bool bus = pr.externalSidechainBusEnabled.load();
+        g.setFont(mono(11.0f));
+        g.setColour(bus ? pl.green : pl.coral);
+        g.drawText(bus ? tr("Sidechain connected", "Sidechain conectat") : tr("No sidechain input", "Nu exist\304\203 intrare sidechain"), juce::Rectangle<int>(14, 36, W - 28, 20), juce::Justification::centredLeft);
+        // progress bar
+        auto bar = juce::Rectangle<float>(14.0f, 94.0f, (float) W - 28.0f, 4.0f); g.setColour(pl.line2); g.fillRoundedRectangle(bar, 2.0f);
+        const float prog = st == fidiu::UnmaskEngine::State::Listening ? pr.unmask.progress() : (st == fidiu::UnmaskEngine::State::Idle ? 0.0f : 1.0f);
+        g.setColour(pl.violet); g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * juce::jlimit(0.0f, 1.0f, prog)), 2.0f);
+        drawLabel(g, "Strength", { 14, 112, 92, 24 }); drawLabel(g, tr("Max bands", "Benzi max"), { 14, 142, 92, 24 }); drawLabel(g, "Release", { 14, 172, 92, 24 });
+        g.setColour(pl.amber); g.setFont(mono(11.0f));
+        auto val = [&](int y, const juce::String& t) { g.drawText(t, juce::Rectangle<int>(W - 60, y, 52, 24), juce::Justification::centredRight); };
+        val(112, juce::String((int) pr.unmaskStrengthPct.load()) + " %"); val(142, juce::String(pr.unmaskMaxBands.load())); val(172, juce::String((int) pr.unmaskReleaseMs.load()) + " ms");
+        g.setColour(pl.line2); g.drawLine(14.0f, 208.0f, (float) W - 14.0f, 208.0f, 1.0f);
+        drawSection(g, tr("Masking found", "Mascare g\304\203sit\304\203"), juce::Rectangle<int>(14, 214, W - 28, 18));
+        const int n = pr.getUnmaskRowCount();
+        for (int i = 0; i < n; ++i) {
+            const auto& r = pr.getUnmaskRow(i); const int y = 238 + i * 24;
+            const float rangeDb = (float) r.baseRangeDb * pr.unmaskStrengthPct.load() * 0.01f;
+            g.setColour(r.enabled ? pl.text : pl.text3); g.setFont(mono(11.0f));
+            g.drawText(juce::String(r.band + 1), juce::Rectangle<int>(14, y, 24, 20), juce::Justification::centredLeft);
+            g.drawText(fmtHz((float) r.freqHz), juce::Rectangle<int>(40, y, 70, 20), juce::Justification::centredLeft);
+            g.setColour(r.enabled ? pl.text2 : pl.text3);
+            g.drawText("Bell Q " + juce::String(r.q, 1) + "  Ext", juce::Rectangle<int>(112, y, 140, 20), juce::Justification::centredLeft);
+            g.setColour(r.enabled ? pl.violet : pl.text3);
+            g.drawText(juce::String::fromUTF8("\342\210\222") + juce::String(rangeDb, 1) + " dB", juce::Rectangle<int>(W - 14 - 46 - 70, y, 66, 20), juce::Justification::centredRight);
+        }
+        juce::String msg;
+        if (st == fidiu::UnmaskEngine::State::NoSidechain || (!bus && st == fidiu::UnmaskEngine::State::Idle))
+            msg = tr("No sidechain signal. FL Studio: select this track in the Mixer, then right-click the send arrow of the other track and choose Sidechain to this track. Then set the Source of the dynamic bands to External.", "Nu vine sidechain. FL Studio: selectezi aceast\304\203 pist\304\203 \303\256n Mixer, apoi click dreapta pe s\304\203geata de send a celeilalte piste \310\231i alegi Sidechain to this track.");
+        else if (st == fidiu::UnmaskEngine::State::TooQuiet) msg = tr("Too quiet: both tracks must play at the same time during the 5 seconds.", "Prea lini\310\231te: ambele piste trebuie s\304\203 c\303\242nt\304\203 \303\256n acela\310\231i timp \303\256n cele 5 secunde.");
+        else if (st == fidiu::UnmaskEngine::State::Done && n == 0) msg = pr.getUnmaskInfo() == 1 ? tr("No free band: bands 13-24 are in use.", "Nu mai sunt benzi libere: 13-24 sunt ocupate.") : tr("No masking found. The two tracks do not fight for the same frequencies.", "Nu s-a g\304\203sit mascare. Cele dou\304\203 piste nu se bat pe acelea\310\231i frecven\310\233e.");
+        else if (n > 0) msg = tr("Dynamic: each band cuts only while the sidechain is loud there.", "Dinamic: fiecare band\304\203 taie doar c\303\242nd sidechain-ul e tare acolo.");
+        else msg = tr("Play both tracks, then press Analyze.", "Porne\310\231te ambele piste, apoi apas\304\203 Analizeaz\304\203.");
+        g.setColour(pl.text3); g.setFont(ui(10.0f));
+        g.drawFittedText(msg, juce::Rectangle<int>(14, 238 + 8 * 24 + 6, W - 28, 52), juce::Justification::topLeft, 4);
+    }
+private:
+    Ctx cx; FButton goBtn{ "", FButton::Flat }, undoBtn{ "", FButton::Flat }; FSlider strength, maxB, release; std::array<FButton, 8> tog{ FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip } };
 };
 
 } // namespace fidiu::ui

@@ -84,7 +84,7 @@ private:
         pPrev{ "", fidiu::ui::FButton::Icon }, pNext{ "", fidiu::ui::FButton::Icon }, pName{ "", fidiu::ui::FButton::Flat }, bReset{ "", fidiu::ui::FButton::Flat }, bDelta{ "", fidiu::ui::FButton::Flat },
         bTheme{ "", fidiu::ui::FButton::Flat }, bRO{ "RO", fidiu::ui::FButton::Mini }, bEN{ "EN", fidiu::ui::FButton::Mini }, bHelp{ "", fidiu::ui::FButton::Flat }, bGear{ "", fidiu::ui::FButton::Icon };
     // plot overlay chips
-    fidiu::ui::FButton chT{ "", fidiu::ui::FButton::Chip }, chN{ "", fidiu::ui::FButton::Chip }, chMask{ "", fidiu::ui::FButton::Chip }, chSolo{ "", fidiu::ui::FButton::Chip },
+    fidiu::ui::FButton chT{ "", fidiu::ui::FButton::Chip }, chN{ "", fidiu::ui::FButton::Chip }, chMask{ "", fidiu::ui::FButton::Chip }, chUnmask{ "", fidiu::ui::FButton::Chip }, chSolo{ "", fidiu::ui::FButton::Chip },
         bRange{ "", fidiu::ui::FButton::Chip }, bSketch{ "", fidiu::ui::FButton::Icon }, bPiano{ "", fidiu::ui::FButton::Icon };
     // bottom bar
     fidiu::ui::FButton bbSrc{ "", fidiu::ui::FButton::Bar }, bbHF{ "", fidiu::ui::FButton::Bar }, bbBands{ "", fidiu::ui::FButton::Bar }, bbInst{ "", fidiu::ui::FButton::Bar },

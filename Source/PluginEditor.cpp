@@ -290,6 +290,10 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         if (! instOverlay) toggleInstOverlay();
         toast(tr("Pick the instance to compare against", "Alege instan\310\233a cu care compari")); };
     chMask.hostParam([this] { return ps.g.maskingOn; });
+    chUnmask.setButtonText("Unmask"); chUnmask.accent(pal().violet);
+    chUnmask.onClick = [this] { showPop(11, chUnmask); };
+    chUnmask.textFn([this] { return proc.unmask.isListening() ? juce::String("Unmask ") + juce::String((int) std::lround(proc.unmask.progress() * 100.0f)) + " %" : juce::String("Unmask"); });
+    chUnmask.setTooltip(tr("Keeps another track clear: analyses this track against the external sidechain and places dynamic bands where they mask each other.", "Las\304\203 loc unei alte piste: analizeaz\304\203 aceast\304\203 pist\304\203 fa\310\233\304\203 de sidechain-ul extern \310\231i pune benzi dinamice unde se maschez\304\203."));
     chSolo.setVisible(false);
     chSolo.onClick = [this] {
         bool any = false; for (auto& x : ps.b) if (x.soloT.getBool() || x.soloN.getBool()) any = true;
@@ -308,7 +312,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&bRange)); };
     bSketch.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::pencil(g, r, c); }); bSketch.onClick = [this] { if (plot) plot->setSketch(!plot->sketchOn()); };
     bPiano.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::piano(g, r, c); }); bPiano.onClick = [this] { if (plot) { plot->togglePiano(); layoutRoot(); } };
-    for (auto* b : { &chT, &chN, &chMask, &chSolo, &bRange, &bSketch, &bPiano }) root->addAndMakeVisible(*b);
+    for (auto* b : { &chT, &chN, &chMask, &chUnmask, &chSolo, &bRange, &bSketch, &bPiano }) root->addAndMakeVisible(*b);
 
     // top bar
     bUndo.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::undo(g, r, c, false); }); bRedo.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { icons::undo(g, r, c, true); });
@@ -447,10 +451,10 @@ void FidiuSplitEQAudioProcessorEditor::layoutRoot() {
     const auto pb = plot->getBounds();
     int x = pb.getX() + 14; const int y = pb.getY() + 6;
     {   // Transient / Tonal / Mask (+ Solo) sit in the top row between the preset plate and the right plate when they fit, otherwise on the plot as before
-        int need = 0; for (auto* b : { &chT, &chN, &chMask }) need += juce::jmax(60, b->idealWidth() + 8) + 6;
+        int need = 0; for (auto* b : { &chT, &chN, &chMask, &chUnmask }) need += juce::jmax(60, b->idealWidth() + 8) + 6;
         const int soloW = 96; chipsInBar = (chipRoomX1 - chipRoomX0) >= need + soloW;
-        if (chipsInBar) { x = chipRoomX0; for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, 14, w, 24); x += w + 6; } }
-        else for (auto* b : { &chT, &chN, &chMask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
+        if (chipsInBar) { x = chipRoomX0; for (auto* b : { &chT, &chN, &chMask, &chUnmask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, 14, w, 24); x += w + 6; } }
+        else for (auto* b : { &chT, &chN, &chMask, &chUnmask }) { const int w = juce::jmax(60, b->idealWidth() + 8); b->setBounds(x, y, w, 24); x += w + 6; }
     }
     chipsRight = x; updateSoloChip();
     // the range selector takes the place of the top gain label (+R): same row as the analyzer "0 dB" label and the +R line, in the orange label column
@@ -715,9 +719,10 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
             const int x = juce::jlimit(10, juce::jmax(10, rootW - w - 10), ab.getCentreX() - w / 2); int y = ab.getY() > rootH / 2 ? ab.getY() - h - 8 : ab.getBottom() + 8;
             y = juce::jlimit(kTop + 4, rootH - kBottom - h - 4, y); popFx.setTarget({ x, y, w, h });
         }
+        if (proc.consumeUnmaskReady()) { commit(); toast(proc.getUnmaskRowCount() > 0 ? tr("Unmask: bands placed", "Unmask: benzi plasate") : tr("Unmask: nothing placed", "Unmask: nimic plasat")); }
         if (instOverlay) instOverlay->refresh(); { const auto pr = plot->plotRect(); meters->mapY = pr.getY(); meters->mapH = pr.getHeight(); }
         if (auto* s = dynamic_cast<SourcePop*>(pop.get())) s->refresh(); else if (auto* a = dynamic_cast<AnalyzerPop*>(pop.get())) a->refresh(); else if (auto* gd = dynamic_cast<GlobalDynPop*>(pop.get())) gd->refresh();
-        else if (auto* o = dynamic_cast<OutputPop*>(pop.get())) o->refresh(); else if (auto* ov = dynamic_cast<OverviewPop*>(pop.get())) ov->refresh(); else if (auto* st = dynamic_cast<StereoPop*>(pop.get())) st->refresh(); else if (auto* mk = dynamic_cast<MaskPop*>(pop.get())) mk->refresh(); else if (auto* pf = dynamic_cast<PitchPop*>(pop.get())) pf->refresh();
+        else if (auto* o = dynamic_cast<OutputPop*>(pop.get())) o->refresh(); else if (auto* ov = dynamic_cast<OverviewPop*>(pop.get())) ov->refresh(); else if (auto* st = dynamic_cast<StereoPop*>(pop.get())) st->refresh(); else if (auto* mk = dynamic_cast<MaskPop*>(pop.get())) mk->refresh(); else if (auto* pf = dynamic_cast<PitchPop*>(pop.get())) pf->refresh(); else if (auto* um = dynamic_cast<UnmaskPop*>(pop.get())) um->refresh();
     }
     if (toastUntil > 0 && juce::Time::getMillisecondCounterHiRes() > toastUntil) { toastUntil = 0; repaint(); }
     if (proc.uiTheme.load() != themeShown) { themeShown = proc.uiTheme.load(); }
@@ -798,6 +803,7 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
         case 9: { juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
                   auto t = std::make_unique<ThemePop>(proc.uiTheme.load(), [sp](int i) { if (sp == nullptr) return; sp->proc.uiTheme.store(i); sp->proc.saveUserPreferences(); sp->rebuildLater(); });
                   w = ThemePop::kW; h = ThemePop::heightFor(); p = std::move(t); break; }
+        case 11: { auto up = std::make_unique<UnmaskPop>(c); w = UnmaskPop::kW; h = UnmaskPop::kH; p = std::move(up); break; }
         case 10: { auto pp = std::make_unique<PitchPop>(c); w = PitchPop::kW; h = PitchPop::kH; p = std::move(pp); break; }
         case 8: { auto mp = std::make_unique<MaskPop>(c, [this] { commit(); }); w = MaskPop::kW; h = mp->wantedHeight(); p = std::move(mp); break; }
         case 7: { auto pb = std::make_unique<PresetBrowser>(proc); pb->onPicked = [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this)] { if (! sp) return; auto* e = sp.getComponent(); if (e->panelPtr) e->panelPtr->rebind(); e->closePop(); e->commit(); }; w = PresetBrowser::kW; h = PresetBrowser::kH; p = std::move(pb); break; }
@@ -856,9 +862,9 @@ void FidiuSplitEQAudioProcessorEditor::updateSoloChip() {
     } else if (aud != 0) { col = aud == 1 ? transColour(p) : tonalColour(p); txt = juce::String(tr("AUDITION ", "AUDI\310\232IE ")) + (aud == 1 ? glyphT : glyphN) + juce::String::fromUTF8("  \xe2\x9c\x95"); }
     const bool show = txt.isNotEmpty();
     if (show) { chSolo.setButtonText(txt); chSolo.accent(col); chSolo.setOn(true); if (n > 1) chSolo.setTooltip(tr("Soloed bands: ", "Benzi pe solo: ") + list + tr(". Click = clear all solos.", ". Click = opre\310\231te toate solo-urile.")); }
-    const int x = chMask.getRight() + 6, w = juce::jmax(80, chSolo.idealWidth() + 8);
+    const int x = chUnmask.getRight() + 6, w = juce::jmax(80, chSolo.idealWidth() + 8);
     if (chSolo.isVisible() != show) chSolo.setVisible(show);
-    if (show && chSolo.getBounds() != juce::Rectangle<int>(x, chMask.getY(), w, 24)) chSolo.setBounds(x, chMask.getY(), w, 24);
+    if (show && chSolo.getBounds() != juce::Rectangle<int>(x, chUnmask.getY(), w, 24)) chSolo.setBounds(x, chUnmask.getY(), w, 24);
 }
 
 void FidiuSplitEQAudioProcessorEditor::toggleInstOverlay() {

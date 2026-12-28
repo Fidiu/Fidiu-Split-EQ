@@ -1339,3 +1339,9 @@ Pachet decis în discuțiile din 20.12; punctele de mai jos sunt toate făcute (
 - Limita de jos implicita a benzii Follow: 30 -> 20 Hz (parametru `b<n>_fLo`, `BandSpec::followLo`, `BRow::fLo`, slider din fereastra); presetele "Pitch Follow" isi seteaza explicit limitele. Help EN+RO mentioneaza domeniile (Bass 20-300, Voice 80-1000, Lead 200-2000 Hz).
 - Limita cunoscuta: sub ~20 Hz nu se detecteaza; sinusurile pure intre 27.5 si 30 Hz sunt tinute de fereastra lunga (precis), nu de cea scurta.
 - De testat in FL: 808 / sub cu E0, A0; "x2" pe E0 trebuie sa cada pe ~41 Hz; reactia pe note >= 30 Hz trebuie sa fie la fel ca inainte.
+
+## V3 - Unmask prin sidechain extern (28.12.2026)
+- Chip nou "Unmask" in bara de sus. Fereastra: Analyze 5 s (asculta pista asta + sidechain-ul extern), Strength / Max bands / Release, lista "Masking found" cu On/Off pe rand, Undo.
+- Motor: Source/DSP/UnmaskEngine.h (FFT 16384, un singur FFT complex pentru ambele semnale, 12 binuri/octava). Test: tools/tests/unmask_check.cpp.
+- Plaseaza pana la 8 benzi Bell dinamice (Compress, In-Band, Source External, Auto threshold) pe benzile libere 13-24.
+- De verificat in FL: pista cu sidechain "Sidechain to this track"; fara sidechain -> mesaj cu pasii.

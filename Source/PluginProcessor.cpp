@@ -1017,6 +1017,7 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     bandKeyValid.fill(false);
     lpEngine.prepare(currentSampleRate, &bands);
     pitchTracker.prepare(currentSampleRate); pitchRunning = false;
+    unmask.prepare(currentSampleRate);
     followHave.fill(false); followLog.fill(0.0); followAmt.fill(1.0);
     for (auto& f : bandFollowFreq) f.store(0.0f, std::memory_order_relaxed);
     pitchF0.store(0.0f, std::memory_order_relaxed); pitchConf.store(0.0f, std::memory_order_relaxed);
@@ -1395,6 +1396,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         peakInL = std::max(peakInL, std::abs(inL));
         peakInR = std::max(peakInR, std::abs(inR));
         sumInSq += 0.5 * (inL * inL + inR * inR);
+        if (unmask.isListening()) unmask.push(0.5 * (inL + inR), hasSC ? 0.5 * ((std::isfinite(scL[n]) ? scL[n] : 0.0) + (std::isfinite(scR[n]) ? scR[n] : 0.0)) : 0.0, hasSC);   // Unmask: this track and the sidechain, mono
 
         // Stereo-linked, ripple-free 64-bit structural split (dryTL + dryNL == inL bit-for-bit)
         double tL = 0.0, nL = 0.0, tR = 0.0, nR = 0.0;
@@ -1804,6 +1806,75 @@ void FidiuSplitEQAudioProcessor::applyAnalyzedBandPlan(const fidiu::AnalyzedBand
 
     setParamValue(p + "scScope", static_cast<float>(static_cast<int>(plan.scScope)));
     setParamValue(p + "scSource", static_cast<float>(static_cast<int>(plan.scSource)));
+}
+
+// ---------------------------------------------------------------- Unmask (V3)
+void FidiuSplitEQAudioProcessor::startUnmask() {
+    unmaskInfo = 0; unmaskPending = true;
+    unmask.start(5.0);
+}
+
+bool FidiuSplitEQAudioProcessor::consumeUnmaskReady() {
+    if (!unmaskPending) return false;
+    const auto st = unmask.state();
+    if (st == fidiu::UnmaskEngine::State::Listening || st == fidiu::UnmaskEngine::State::Idle) return false;
+    unmaskPending = false;
+    if (st != fidiu::UnmaskEngine::State::Done) return true;   // NoSidechain / TooQuiet: the window explains it, nothing is changed
+
+    // a previous Unmask result goes away first (its bands become free again)
+    for (int i = 0; i < unmaskCount; ++i) {
+        const auto p = "b" + juce::String(unmaskRows[(size_t) i].band + 1) + "_";
+        setParamValue(p + "on", 0.0f); setParamValue(p + "placed", 0.0f);
+    }
+    unmaskCount = 0;
+    preUnmaskSnapshot = apvts.copyState();
+
+    // free bands: 13..24 that are off and not placed (Smart Analyze plans bands 1..12 and never touches these)
+    std::vector<int> freeSlots;
+    for (int i = fidiu::kPlanBands; i < fidiu::kNumBands; ++i) {
+        const auto p = "b" + juce::String(i + 1) + "_";
+        const auto* on = apvts.getRawParameterValue(p + "on"); const auto* placed = apvts.getRawParameterValue(p + "placed");
+        if (on != nullptr && placed != nullptr && on->load() < 0.5f && placed->load() < 0.5f) freeSlots.push_back(i);
+    }
+    const auto res = unmask.analyse(juce::jlimit(1, 8, unmaskMaxBands.load(std::memory_order_relaxed)));
+    if (res.count > 0 && freeSlots.empty()) unmaskInfo = 1;
+    for (int i = 0; i < res.count && i < (int) freeSlots.size(); ++i) {
+        auto& row = unmaskRows[(size_t) unmaskCount++];
+        const auto& pk = res.peaks[(size_t) i];
+        row.band = freeSlots[(size_t) i]; row.freqHz = pk.freqHz; row.q = pk.q; row.score = pk.score; row.baseRangeDb = juce::jlimit(2.0, 8.0, 2.0 + 6.0 * pk.score); row.enabled = true;
+    }
+    reapplyUnmask();
+    return true;
+}
+
+void FidiuSplitEQAudioProcessor::reapplyUnmask() {
+    const float strength = unmaskStrengthPct.load(std::memory_order_relaxed), releaseMs = unmaskReleaseMs.load(std::memory_order_relaxed);
+    for (int i = 0; i < unmaskCount; ++i) {
+        const auto& row = unmaskRows[(size_t) i];
+        fidiu::AnalyzedBandPlan plan;
+        plan.bandIndex = row.band; plan.enabled = row.enabled; plan.type = fidiu::FilterType::Bell; plan.freqHz = row.freqHz; plan.q = row.q;
+        plan.dynTransEnabled = plan.dynTonalEnabled = true;
+        plan.dynTransMode = plan.dynTonalMode = fidiu::DynamicsMode::Compress;
+        plan.baseDynTransRangeDb = plan.baseDynTonalRangeDb = row.baseRangeDb;
+        plan.dynTransRatio = plan.dynTonalRatio = 3.0;
+        plan.dynTransThreshAuto = plan.dynTonalThreshAuto = true;      // the threshold rides the slow average of the sidechain level in the band
+        plan.dynTransAttackMs = plan.dynTonalAttackMs = 10.0; plan.dynTransReleaseMs = plan.dynTonalReleaseMs = releaseMs;
+        plan.scScope = fidiu::SidechainScope::InBand; plan.scSource = fidiu::SidechainSource::External;
+        applyAnalyzedBandPlan(plan, strength);
+        setParamValue("b" + juce::String(row.band + 1) + "_placed", 1.0f);
+    }
+}
+
+void FidiuSplitEQAudioProcessor::setUnmaskRowEnabled(int i, bool on) {
+    if (i < 0 || i >= unmaskCount) return;
+    unmaskRows[(size_t) i].enabled = on;
+    setParamValue("b" + juce::String(unmaskRows[(size_t) i].band + 1) + "_on", on ? 1.0f : 0.0f);
+}
+
+void FidiuSplitEQAudioProcessor::undoUnmask() {
+    if (!canUndoUnmask()) return;
+    apvts.replaceState(preUnmaskSnapshot.createCopy());
+    preUnmaskSnapshot = juce::ValueTree(); unmaskCount = 0; unmaskInfo = 0;
 }
 
 void FidiuSplitEQAudioProcessor::applyAnalyzeSolutionScaled(const fidiu::AnalyzeSolution& sol, float strengthPct) {
