@@ -547,7 +547,8 @@ class PitchPop : public PopCard {
 public:
     explicit PitchPop(Ctx c) : cx(c) {
         onBtn.accent(pal().violet); addAndMakeVisible(onBtn);
-        onBtn.onClick = [this] { auto& h = band(); const bool v = !h.follow.getBool(); h.follow.commitBool(v); if (v && !h.on.getBool()) setBandOn(h, true); cx.commit(); refresh(); };
+        onBtn.onClick = [this] { auto& h = band(); const bool v = !h.follow.getBool(); h.follow.commitBool(v); if (v && !h.on.getBool()) setBandOn(h, true); cx.commit(); refresh();
+            if (v && cx.ps.g.phase.getInt() == 2) cx.toast(tr("Linear Phase: Follow cannot move the band. Switch to Zero Latency.", "Linear Phase: Follow nu poate muta banda. Treci pe Zero Latency.")); };
         rangeSeg.setItems({ tr("Bass", "Bas"), tr("Voice", "Voce"), "Lead" }); rangeSeg.setSmall(true); rangeSeg.setAccents({ pal().violet, pal().violet, pal().violet });
         rangeSeg.onChange = [this](int i) { cx.ps.g.pfRange.commit((float) i); cx.commit(); };
         harmSeg.setItems({ "1", "2", "3", "4", "5", "6", "7", "8" }); harmSeg.setSmall(true); harmSeg.setAccents(std::vector<juce::Colour>(8, pal().violet));
@@ -561,12 +562,16 @@ public:
         hi.setRange(std::log10(20.0), std::log10(10000.0), std::log10(5000.0), 0); hi.onInput = [this](double v) { band().fHi.commit((float) std::round(std::pow(10.0, v) * 10.0) / 10.0f); cx.commit(); repaint(); };
         glide.setRange(1, 200, 25, 1); glide.onInput = [this](double v) { cx.ps.g.pfGlide.commit((float) v); cx.commit(); repaint(); };
         sens.setRange(0, 100, 70, 1);  sens.onInput = [this](double v) { cx.ps.g.pfSens.commit((float) v); cx.commit(); repaint(); };
+        zeroBtn.accent(pal().coral); addChildComponent(zeroBtn);
+        zeroBtn.setButtonText(tr("Switch to Zero Latency", "Treci pe Zero Latency"));
+        zeroBtn.onClick = [this] { cx.ps.g.phase.commit(0.0f); cx.commit(); refresh(); };
         refresh();
     }
     static constexpr int kW = 312, kH = 392;
     void refresh() {
         auto& h = band(); onBtn.setButtonText(h.follow.getBool() ? tr("Follow: on", "Follow: pornit") : tr("Follow: off", "Follow: oprit")); onBtn.setOn(h.follow.getBool());
         rangeSeg.setSelected(cx.ps.g.pfRange.getInt()); harmSeg.setSelected(h.harm.getInt()); holdSeg.setSelected(cx.ps.g.pfHold.getInt());
+        { const bool lin = cx.ps.g.phase.getInt() == 2; if (zeroBtn.isVisible() != lin) zeroBtn.setVisible(lin); }
         fine.setValue(h.fine.get()); lo.setValue(std::log10((double) h.fLo.get())); hi.setValue(std::log10((double) h.fHi.get())); glide.setValue(cx.ps.g.pfGlide.get()); sens.setValue(cx.ps.g.pfSens.get());
         repaint();
     }
@@ -576,6 +581,7 @@ public:
         rangeSeg.setBounds(x, 70, getWidth() - x - 14, 24); harmSeg.setBounds(x, 102, getWidth() - x - 14, 24);
         fine.setBounds(x, 134, w, 24); lo.setBounds(x, 164, w, 24); hi.setBounds(x, 194, w, 24); glide.setBounds(x, 224, w, 24); sens.setBounds(x, 254, w, 24);
         holdSeg.setBounds(x, 286, getWidth() - x - 14, 24);
+        zeroBtn.setBounds(14, 356, getWidth() - 28, 26);
     }
     void paint(juce::Graphics& g) override {
         PopCard::paint(g); const auto& pl = pal(); auto& h = band();
@@ -590,6 +596,12 @@ public:
         // live reading: detected note, the frequency the band sits on and the confidence
         const float f0 = cx.proc.pitchF0.load(std::memory_order_relaxed), cf = cx.proc.pitchConf.load(std::memory_order_relaxed), bf = cx.proc.bandFollowFreq[(size_t) juce::jlimit(0, kNumBands - 1, cx.sel())].load(std::memory_order_relaxed);
         g.setColour(pl.line2); g.drawLine(14.0f, 320.0f, (float) W - 14.0f, 320.0f, 1.0f);
+        if (cx.ps.g.phase.getInt() == 2) {
+            // Linear Phase: the followed band is frozen, so the live reading is replaced by this warning
+            g.setColour(pl.coral); g.setFont(uiBold(11.0f));
+            g.drawFittedText(tr("Follow is frozen in Linear Phase: the band stays where it is and the harmonic has no effect. Use Zero Latency or Natural Phase.", "Follow este blocat \303\256n Linear Phase: banda r\304\203m\303\242ne pe loc, iar armonica nu are efect. Folose\310\231te Zero Latency sau Natural Phase."), juce::Rectangle<int>(14, 326, W - 28, 28), juce::Justification::topLeft, 3);
+            return;
+        }
         g.setColour(pl.violet); g.setFont(mono(13.0f));
         g.drawText(f0 > 0.0f ? noteName(f0) + "   " + juce::String(f0, f0 < 100.0f ? 1 : 0) + " Hz" : tr("no note", "f\304\203r\304\203 ton"), juce::Rectangle<int>(14, 326, 170, 20), juce::Justification::centredLeft);
         g.setColour(pl.text2); g.setFont(mono(11.0f)); g.drawText(bf > 0.0f ? juce::String::fromUTF8("\342\206\222 ") + fmtHz(bf) : juce::String(), juce::Rectangle<int>(W - 124, 326, 110, 20), juce::Justification::centredRight);
@@ -605,7 +617,7 @@ private:
         return juce::String(nn[((mi % 12) + 12) % 12]) + juce::String(mi / 12 - 1) + (ct == 0 ? juce::String() : (ct > 0 ? " +" : " ") + juce::String(ct));
     }
     BandHandles& band() { return cx.ps.b[(size_t) juce::jlimit(0, kNumBands - 1, cx.sel())]; }
-    Ctx cx; FButton onBtn{ "", FButton::Flat }; FSeg rangeSeg, harmSeg, holdSeg; FSlider fine, lo, hi, glide, sens;
+    Ctx cx; FButton onBtn{ "", FButton::Flat }, zeroBtn{ "", FButton::Flat }; FSeg rangeSeg, harmSeg, holdSeg; FSlider fine, lo, hi, glide, sens;
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -619,7 +631,7 @@ public:
         undoBtn.onClick = [this] { cx.proc.undoUnmask(); cx.commit(); refresh(); };
         for (auto* sl : { &strength, &maxB, &release }) { sl->accent = pal().violet; addAndMakeVisible(*sl); }
         strength.setRange(0, 100, 60, 1); strength.onInput = [this](double v) { cx.proc.unmaskStrengthPct.store((float) v); cx.proc.reapplyUnmask(); repaint(); };
-        maxB.setRange(1, 8, 6, 1);        maxB.onInput = [this](double v) { cx.proc.unmaskMaxBands.store((int) std::lround(v)); repaint(); };
+        maxB.setRange(1, 8, 6, 1);        maxB.onInput = [this](double v) { cx.proc.setUnmaskMaxBands((int) std::lround(v)); cx.commit(); refresh(); };
         release.setRange(20, 500, 120, 1); release.onInput = [this](double v) { cx.proc.unmaskReleaseMs.store((float) v); cx.proc.reapplyUnmask(); repaint(); };
         for (int i = 0; i < 8; ++i) {
             auto& t = tog[(size_t) i]; t.accent(pal().violet); addChildComponent(t);

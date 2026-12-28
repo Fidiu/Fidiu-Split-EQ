@@ -1809,6 +1809,16 @@ void FidiuSplitEQAudioProcessor::applyAnalyzedBandPlan(const fidiu::AnalyzedBand
 }
 
 // ---------------------------------------------------------------- Unmask (V3)
+namespace {
+// the parameters (without the "b<n>_" prefix) that Unmask writes on its bands; same order as in applyAnalyzedBandPlan
+const char* const kUnmaskIds[25] = {
+    "on", "type", "freq", "q", "slope", "tGain", "nGain", "stereo",
+    "dynOn", "dynMode", "dynRange", "dynThreshAuto", "dynRelease", "dynRatio",
+    "dynTonalOn", "dynTonalMode", "dynTonalRange", "dynTonalThreshAuto", "dynTonalRelease", "dynTonalRatio",
+    "scScope", "scSource", "dynAttack", "dynTonalAttack", "follow" };
+static_assert(sizeof(kUnmaskIds) / sizeof(kUnmaskIds[0]) == 25, "kUnmaskIds must match kUnmaskTracked");
+}
+
 void FidiuSplitEQAudioProcessor::startUnmask() {
     unmaskInfo = 0; unmaskPending = true;
     unmask.start(5.0);
@@ -1822,35 +1832,85 @@ bool FidiuSplitEQAudioProcessor::consumeUnmaskReady() {
     if (st != fidiu::UnmaskEngine::State::Done) return true;   // NoSidechain / TooQuiet: the window explains it, nothing is changed
 
     // a previous Unmask result goes away first (its bands become free again)
-    for (int i = 0; i < unmaskCount; ++i) {
-        const auto p = "b" + juce::String(unmaskRows[(size_t) i].band + 1) + "_";
+    for (const auto& r : unmaskRows) {
+        const auto p = "b" + juce::String(r.band + 1) + "_";
         setParamValue(p + "on", 0.0f); setParamValue(p + "placed", 0.0f);
     }
-    unmaskCount = 0;
+    unmaskRows.clear();
     preUnmaskSnapshot = apvts.copyState();
-
-    // free bands: 13..24 that are off and not placed (Smart Analyze plans bands 1..12 and never touches these)
-    std::vector<int> freeSlots;
-    for (int i = fidiu::kPlanBands; i < fidiu::kNumBands; ++i) {
-        const auto p = "b" + juce::String(i + 1) + "_";
-        const auto* on = apvts.getRawParameterValue(p + "on"); const auto* placed = apvts.getRawParameterValue(p + "placed");
-        if (on != nullptr && placed != nullptr && on->load() < 0.5f && placed->load() < 0.5f) freeSlots.push_back(i);
-    }
-    const auto res = unmask.analyse(juce::jlimit(1, 8, unmaskMaxBands.load(std::memory_order_relaxed)));
-    if (res.count > 0 && freeSlots.empty()) unmaskInfo = 1;
-    for (int i = 0; i < res.count && i < (int) freeSlots.size(); ++i) {
-        auto& row = unmaskRows[(size_t) unmaskCount++];
-        const auto& pk = res.peaks[(size_t) i];
-        row.band = freeSlots[(size_t) i]; row.freqHz = pk.freqHz; row.q = pk.q; row.score = pk.score; row.baseRangeDb = juce::jlimit(2.0, 8.0, 2.0 + 6.0 * pk.score); row.enabled = true;
-    }
-    reapplyUnmask();
+    unmaskResult = unmask.analyse(fidiu::UnmaskEngine::kMaxPeaks);
+    hasUnmaskResult = true;
+    rebuildUnmaskRows();
     return true;
+}
+
+void FidiuSplitEQAudioProcessor::setUnmaskMaxBands(int n) {
+    unmaskMaxBands.store(juce::jlimit(1, 8, n), std::memory_order_relaxed);
+    if (hasUnmaskResult) rebuildUnmaskRows();
+}
+
+// brings the rows in line with the stored analysis and the Max bands slider: the best-scoring peaks get a band; bands the user edited or removed by hand are never taken away or overwritten
+void FidiuSplitEQAudioProcessor::rebuildUnmaskRows() {
+    if (!hasUnmaskResult) return;
+    const int maxN = juce::jlimit(1, 8, unmaskMaxBands.load(std::memory_order_relaxed));
+    const int cnt = unmaskResult.count;
+    std::vector<int> order((size_t) cnt);
+    for (int i = 0; i < cnt; ++i) order[(size_t) i] = i;
+    std::sort(order.begin(), order.end(), [this](int a, int b) { return unmaskResult.peaks[(size_t) a].score > unmaskResult.peaks[(size_t) b].score; });
+    std::vector<int> rank((size_t) juce::jmax(1, cnt), 0);
+    for (int k = 0; k < cnt; ++k) rank[(size_t) order[(size_t) k]] = k;
+
+    auto paramNow = [this](const juce::String& id) { const auto* v = apvts.getRawParameterValue(id); return v != nullptr ? v->load() : 0.0f; };
+    auto touched = [&](const UnmaskRow& r) {
+        if (!r.hasWritten) return false;
+        const auto p = "b" + juce::String(r.band + 1) + "_";
+        for (int k = 1; k < kUnmaskTracked; ++k) { const float cur = paramNow(p + kUnmaskIds[k]); if (std::abs(cur - r.written[(size_t) k]) > 1.0e-3f * juce::jmax(1.0f, std::abs(r.written[(size_t) k]))) return true; }
+        return false;
+    };
+    // drop: removed by the user (no longer placed), or beyond the slider and never edited
+    for (size_t i = unmaskRows.size(); i-- > 0;) {
+        const auto& r = unmaskRows[i]; const auto p = "b" + juce::String(r.band + 1) + "_";
+        const bool removedByUser = r.hasWritten && paramNow(p + "placed") < 0.5f;
+        const bool beyond = r.peak >= 0 && r.peak < cnt && rank[(size_t) r.peak] >= maxN && !touched(r);
+        if (removedByUser || beyond) {
+            if (!removedByUser) { setParamValue(p + "on", 0.0f); setParamValue(p + "placed", 0.0f); }
+            unmaskRows.erase(unmaskRows.begin() + (std::ptrdiff_t) i);
+        }
+    }
+    // add: best peaks first, on free bands 13..24 (Smart Analyze never plans these)
+    unmaskInfo = 0;
+    for (int k = 0; k < cnt && k < maxN; ++k) {
+        const int pi = order[(size_t) k];
+        bool have = false; for (const auto& r : unmaskRows) if (r.peak == pi) { have = true; break; }
+        if (have) continue;
+        int slot = -1;
+        for (int i = fidiu::kPlanBands; i < fidiu::kNumBands && slot < 0; ++i) {
+            const auto p = "b" + juce::String(i + 1) + "_";
+            const auto* on = apvts.getRawParameterValue(p + "on"); const auto* placed = apvts.getRawParameterValue(p + "placed");
+            bool usedHere = false; for (const auto& r : unmaskRows) if (r.band == i) usedHere = true;
+            if (on != nullptr && placed != nullptr && on->load() < 0.5f && placed->load() < 0.5f && !usedHere) slot = i;
+        }
+        if (slot < 0) { unmaskInfo = 1; break; }
+        const auto& pk = unmaskResult.peaks[(size_t) pi];
+        UnmaskRow row; row.band = slot; row.peak = pi; row.freqHz = pk.freqHz; row.q = pk.q; row.score = pk.score; row.baseRangeDb = juce::jlimit(2.0, 8.0, 2.0 + 6.0 * pk.score); row.enabled = true;
+        unmaskRows.push_back(row);
+    }
+    std::sort(unmaskRows.begin(), unmaskRows.end(), [](const UnmaskRow& a, const UnmaskRow& b) { return a.freqHz < b.freqHz; });
+    reapplyUnmask();
 }
 
 void FidiuSplitEQAudioProcessor::reapplyUnmask() {
     const float strength = unmaskStrengthPct.load(std::memory_order_relaxed), releaseMs = unmaskReleaseMs.load(std::memory_order_relaxed);
-    for (int i = 0; i < unmaskCount; ++i) {
-        const auto& row = unmaskRows[(size_t) i];
+    for (auto& row : unmaskRows) {
+        const auto p = "b" + juce::String(row.band + 1) + "_";
+        auto paramNow = [this](const juce::String& id) { const auto* v = apvts.getRawParameterValue(id); return v != nullptr ? v->load() : 0.0f; };
+        // what the user changed by hand since the last write is remembered, then put back after the new values are written
+        std::array<float, kUnmaskTracked> keep{}; std::array<bool, kUnmaskTracked> mod{};
+        if (row.hasWritten) {
+            for (int k = 0; k < kUnmaskTracked; ++k) { keep[(size_t) k] = paramNow(p + kUnmaskIds[k]); mod[(size_t) k] = std::abs(keep[(size_t) k] - row.written[(size_t) k]) > 1.0e-3f * juce::jmax(1.0f, std::abs(row.written[(size_t) k])); }
+        } else {
+            setParamValue(p + "follow", 0.0f);   // a free band can still carry an old Pitch Follow switch from a preset: Unmask bands stay on the frequency found
+        }
         fidiu::AnalyzedBandPlan plan;
         plan.bandIndex = row.band; plan.enabled = row.enabled; plan.type = fidiu::FilterType::Bell; plan.freqHz = row.freqHz; plan.q = row.q;
         plan.dynTransEnabled = plan.dynTonalEnabled = true;
@@ -1861,20 +1921,27 @@ void FidiuSplitEQAudioProcessor::reapplyUnmask() {
         plan.dynTransAttackMs = plan.dynTonalAttackMs = 10.0; plan.dynTransReleaseMs = plan.dynTonalReleaseMs = releaseMs;
         plan.scScope = fidiu::SidechainScope::InBand; plan.scSource = fidiu::SidechainSource::External;
         applyAnalyzedBandPlan(plan, strength);
-        setParamValue("b" + juce::String(row.band + 1) + "_placed", 1.0f);
+        setParamValue(p + "placed", 1.0f);
+        if (row.hasWritten) for (int k = 0; k < kUnmaskTracked; ++k) if (mod[(size_t) k]) setParamValue(p + kUnmaskIds[k], keep[(size_t) k]);
+        if (row.hasWritten && mod[0]) row.enabled = keep[0] > 0.5f;
+        // remember what the plugin itself wrote (user edits stay different from this)
+        for (int k = 0; k < kUnmaskTracked; ++k) if (!(row.hasWritten && mod[(size_t) k])) row.written[(size_t) k] = paramNow(p + kUnmaskIds[k]);
+        row.hasWritten = true;
     }
 }
 
 void FidiuSplitEQAudioProcessor::setUnmaskRowEnabled(int i, bool on) {
-    if (i < 0 || i >= unmaskCount) return;
-    unmaskRows[(size_t) i].enabled = on;
-    setParamValue("b" + juce::String(unmaskRows[(size_t) i].band + 1) + "_on", on ? 1.0f : 0.0f);
+    if (i < 0 || i >= (int) unmaskRows.size()) return;
+    auto& r = unmaskRows[(size_t) i];
+    r.enabled = on;
+    setParamValue("b" + juce::String(r.band + 1) + "_on", on ? 1.0f : 0.0f);
+    r.written[0] = on ? 1.0f : 0.0f;
 }
 
 void FidiuSplitEQAudioProcessor::undoUnmask() {
     if (!canUndoUnmask()) return;
     apvts.replaceState(preUnmaskSnapshot.createCopy());
-    preUnmaskSnapshot = juce::ValueTree(); unmaskCount = 0; unmaskInfo = 0;
+    preUnmaskSnapshot = juce::ValueTree(); unmaskRows.clear(); hasUnmaskResult = false; unmaskInfo = 0;
 }
 
 void FidiuSplitEQAudioProcessor::applyAnalyzeSolutionScaled(const fidiu::AnalyzeSolution& sol, float strengthPct) {

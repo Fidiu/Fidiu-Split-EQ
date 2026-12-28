@@ -1345,3 +1345,10 @@ Pachet decis în discuțiile din 20.12; punctele de mai jos sunt toate făcute (
 - Motor: Source/DSP/UnmaskEngine.h (FFT 16384, un singur FFT complex pentru ambele semnale, 12 binuri/octava). Test: tools/tests/unmask_check.cpp.
 - Plaseaza pana la 8 benzi Bell dinamice (Compress, In-Band, Source External, Auto threshold) pe benzile libere 13-24.
 - De verificat in FL: pista cu sidechain "Sidechain to this track"; fara sidechain -> mesaj cu pasii.
+
+## De implementat (notat 28.12.2026, NU implementat inca)
+- Unmask: Strength / Release re-aplica valorile pe benzile Unmask si suprascriu ajustarile manuale (Q, gain T/N, range, threshold etc.). Trebuie sa respecte ajustarile manuale: de ex. sa tina minte ce a scris Unmask si sa reaplice doar parametrii ramasi neschimbati de utilizator (sau sa scaleze doar range-ul propus, nu valorile editate).
+- Idee de discutat mai tarziu: Session / Mix automat intre instante (ierarhie pe roluri, analiza pe perechi, propunere + acceptare, optional semnal live partajat).
+- Unmask, Max bands live (de facut impreuna cu respectarea ajustarilor manuale): mutarea glisorului recalculeaza pe loc din spectrele pastrate (fara alta ascultare de 5 s), adauga/scoate benzi in ordinea scorului; benzile ajustate manual raman neatinse; Analyze ramane pentru o masuratoare noua.
+- Pitch Follow in Linear Phase (28.12.2026): fereastra Pitch Follow arata acum avertisment rosu + buton "Switch to Zero Latency" cand modul e Linear Phase; la pornirea Follow apare un toast.
+- IMPLEMENTAT (28.12.2026): Unmask respecta ajustarile manuale (orice parametru schimbat de utilizator pe o banda Unmask nu mai e suprascris de Strength / Release / Max bands); Max bands e live (adauga / scoate benzi din analiza pastrata, benzile editate sau sterse manual nu sunt atinse); Follow se reseteaza cand Unmask ocupa o banda libera.
