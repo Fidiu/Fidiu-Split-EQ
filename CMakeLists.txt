@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(FidiuSplitEQ VERSION 2.2.1 LANGUAGES C CXX)
+project(FidiuSplitEQ VERSION 3.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,7 +33,7 @@ juce_add_plugin(FidiuSplitEQ
 
 juce_generate_juce_header(FidiuSplitEQ)
 
-set(FIDIU_VERSION_STRING "2.2.1")
+set(FIDIU_VERSION_STRING "3.0.0")
 
 juce_add_binary_data(FidiuBinaryData
     SOURCES
@@ -77,7 +77,7 @@ target_compile_definitions(FidiuSplitEQ
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_REPORT_APP_USAGE=0
         JUCE_DIRECT2D=0        # no effect in JUCE 8 (the macro does not exist): the real switch is forceSoftwareRenderer() in PluginEditor.cpp
-        FIDIU_VERSION_STRING="V2.2.1"
+        FIDIU_VERSION_STRING="V3.0.0"
         JUCE_USE_OPENGL=1
 )
 

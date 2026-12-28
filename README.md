@@ -1,12 +1,19 @@
-# Fidiu Split EQ V2.2.1 (VST3 + Windows Installer)
+# Fidiu Split EQ V3.0.0 (VST3 + Windows Installer)
 
 64-bit double-precision Transient / Tonal Dynamic Equalizer built with **JUCE 8** and **C++20**, featuring the full Fidiu Dark Studio GUI (interactive FFT + Masking plot, 8 dynamic bands with targeted stereo & 6-mode sidechain, Source Tuning with 7 new source models, Pre/Post Global Dynamics, 300 factory presets, A/B compare, RO/EN switch, and 3-second bilingual tooltips).
 
 ## Windows Installer (Common Files\VST3)
 - Script: `installer/FidiuSplitEQ_Setup.iss` (Inno Setup 6 + bundled `installer/Languages/Romanian.isl`)
 - Destination: `C:\Program Files\Common Files\VST3\Fidiu Split EQ.vst3`
-- Built automatically by GitHub Actions on `windows-latest` as `Fidiu-Split-EQ-V2.2.1-Windows-Setup.exe`
+- Built automatically by GitHub Actions on `windows-latest` as `Fidiu-Split-EQ-V3.0.0-Windows-Setup.exe`
 
+
+## V3.0.0 - what's new
+- **Unmask** (external sidechain): Nodes mode places dynamic bands where another track masks this one; Spectral mode cuts per frequency on the whole signal. Respects manual adjustments, live Max bands.
+- **Spectral nodes**: a band can be switched to Spectral (Broadband | In-Band | Spectral). It cuts live, per frequency, only inside its own region (Freq + Q); the two gains become the Ranges of the Transient and Tonal streams; Detail sets selectivity. Adds latency while at least one node is Spectral.
+- **Pitch Follow**: a band follows the note that is playing (with harmonics and limits).
+- **GPU safety**: stricter check at every start; at the first sign of trouble the GPU switches itself off until you choose it again in Analyzer > Render.
+- Linear-Phase warning, new per-band parameters appended (old projects load unchanged).
 
 ## V2.2.1 - what's new
 - Bottom bar, right side: two groups `[Bypass | Bypass all | 1:1]` and `[Delta | Listen]`. New **Bypass** = this instance only (not saved with the project, delay-compensated in Linear Phase). **1:1** (Level Match) applies to both bypasses. Mini LEDs; while Delta is on, the Listen button and the bar turn red, and a toast shows when the editor opens with Delta on. Shortcuts D, B, Shift+B (if the host passes the keys).
