@@ -16,6 +16,7 @@
 #include "DSP/LinearPhaseEngine.h"
 #include "DSP/PitchTracker.h"
 #include "DSP/UnmaskEngine.h"
+#include "DSP/SpectralUnmask.h"
 
 class FidiuSplitEQAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::AudioProcessorValueTreeState::Listener {
 public:
@@ -159,6 +160,14 @@ public:
     bool consumeUnmaskReady();                                   // message thread (editor timer): true once when a listening period just ended and its result was applied
     int getUnmaskRowCount() const noexcept { return (int) unmaskRows.size(); }
     const UnmaskRow& getUnmaskRow(int i) const noexcept { static const UnmaskRow none; return (i >= 0 && i < (int) unmaskRows.size()) ? unmaskRows[(size_t) i] : none; }
+    // Spectral mode (V3): per-frequency cut on the whole signal instead of nodes. Settings live in the "um*" parameters (saved with the project)
+    fidiu::SpectralUnmask spectral;
+    bool isUnmaskSpectralOn() const noexcept { return cachedGlobal.umSpecOn != nullptr && cachedGlobal.umSpecOn->load() > 0.5f; }
+    void setUnmaskSpectral(bool on);                             // switching on turns the Unmask nodes off (they are kept), switching off brings them back
+    void setUnmaskParam(const juce::String& id, float plainValue) { setParamValue(id, plainValue); }
+    float getUnmaskParam(const juce::String& id) const { const auto* v = apvts.getRawParameterValue(id); return v != nullptr ? v->load() : 0.0f; }
+    std::atomic<int> unmaskNodesStereo{ 0 };                     // Nodes mode: 0 Stereo, 1 Mid, 2 Side (written to every Unmask band)
+    void setUnmaskNodesStereo(int m);
     void setUnmaskMaxBands(int n);                               // live: adds / removes bands from the stored analysis, no new listening period
     int getUnmaskInfo() const noexcept { return unmaskInfo; }    // 0 none, 1 = no free band among 13..24
     void setUnmaskRowEnabled(int i, bool on);
@@ -248,6 +257,13 @@ private:
         std::atomic<float>* pfGlide = nullptr;
         std::atomic<float>* pfSens = nullptr;
         std::atomic<float>* pfHold = nullptr;
+        std::atomic<float>* umSpecOn = nullptr;
+        std::atomic<float>* umSpecSelf = nullptr;
+        std::atomic<float>* umStereo = nullptr;
+        std::atomic<float>* umBalance = nullptr;
+        std::atomic<float>* umDepth = nullptr;
+        std::atomic<float>* umDetail = nullptr;
+        std::atomic<float>* umRelease = nullptr;
     };
 
     static inline float loadParam(const std::atomic<float>* ptr, float fallback = 0.0f) noexcept {
@@ -256,6 +272,7 @@ private:
 
     // Phase mode: 0 Zero Latency (classic IIR), 1 Natural Phase (analog-matched IIR), 2 Linear Phase (FIR, reports latency)
     void handleAsyncUpdate() override;
+    bool specWasOn = false;
     void parameterChanged(const juce::String&, float) override { triggerAsyncUpdate(); }
     fidiu::LinearPhaseEngine lpEngine;
     fidiu::LatencyDelay lpDryDelay, lpSoloDelay;      // 6 ch (dry T/N + input L/R), 4 ch (solo sums)

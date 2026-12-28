@@ -395,6 +395,7 @@ public:
     juce::MouseCursor getMouseCursor() override { return juce::MouseCursor(juce::MouseCursor::PointingHandCursor); }
     void setItems(juce::StringArray s) { items = std::move(s); repaint(); }
     void setSelected(int i) { if (sel != i) { sel = i; repaint(); } }
+    int getNumItems() const noexcept { return items.size(); }
     int getSelected() const noexcept { return sel; }
     void setAccents(std::vector<juce::Colour> c) { acc = std::move(c); }
     void setSmall(bool b) { small = b; }

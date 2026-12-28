@@ -239,6 +239,7 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
     for (auto& g : bandTonalLvlDb) g.store(-120.0f);
     initCachedParams();
     apvts.addParameterListener("phaseMode", this);
+    apvts.addParameterListener("umSpecOn", this);
     initTrackedPresetParams();
     applyFactoryPreset(0);   // V2.1.0: start flat, no bands (Default)
     slotStateA = apvts.copyState();
@@ -279,6 +280,7 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
 
 FidiuSplitEQAudioProcessor::~FidiuSplitEQAudioProcessor() {
     apvts.removeParameterListener("phaseMode", this);
+    apvts.removeParameterListener("umSpecOn", this);
     cancelPendingUpdate();
     if (aliveToken) {
         aliveToken->store(false, std::memory_order_release);
@@ -389,6 +391,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
     params.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{ "pfRange", 1 }, "Pitch Follow Range", juce::StringArray{ "Bass", "Voice", "Lead" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "pfGlide", 1 }, "Pitch Follow Glide", juce::NormalisableRange<float>(1.0f, 200.0f, 1.0f, 0.4f), 25.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "pfSens", 1 }, "Pitch Follow Sensitivity", 0.0f, 100.0f, 70.0f));
+    // Unmask Spectral (V3)
+    params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ "umSpecOn", 1 }, "Unmask Spectral", false));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{ "umSpecSelf", 1 }, "Unmask Spectral Source", juce::StringArray{ "Sidechain", "This track" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{ "umStereo", 1 }, "Unmask Spectral Stereo", juce::StringArray{ "Stereo", "Mid", "Side", "Both" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "umBalance", 1 }, "Unmask Spectral Balance", -100.0f, 100.0f, 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "umDepth", 1 }, "Unmask Spectral Depth", 0.0f, 18.0f, 6.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "umDetail", 1 }, "Unmask Spectral Detail", 0.0f, 100.0f, 55.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "umRelease", 1 }, "Unmask Spectral Release", 20.0f, 500.0f, 120.0f));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{ "pfHold", 1 }, "Pitch Follow Without Pitch", juce::StringArray{ "Hold", "Return to 0 dB" }, 0));
 
     // Inter-Instance Psychoacoustic Masking Visualization
@@ -705,6 +715,13 @@ void FidiuSplitEQAudioProcessor::initCachedParams() {
     cachedGlobal.pfGlide            = apvts.getRawParameterValue("pfGlide");
     cachedGlobal.pfSens             = apvts.getRawParameterValue("pfSens");
     cachedGlobal.pfHold             = apvts.getRawParameterValue("pfHold");
+    cachedGlobal.umSpecOn           = apvts.getRawParameterValue("umSpecOn");
+    cachedGlobal.umSpecSelf         = apvts.getRawParameterValue("umSpecSelf");
+    cachedGlobal.umStereo           = apvts.getRawParameterValue("umStereo");
+    cachedGlobal.umBalance          = apvts.getRawParameterValue("umBalance");
+    cachedGlobal.umDepth            = apvts.getRawParameterValue("umDepth");
+    cachedGlobal.umDetail           = apvts.getRawParameterValue("umDetail");
+    cachedGlobal.umRelease          = apvts.getRawParameterValue("umRelease");
 
     for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) {
         const auto p = "b" + juce::String(static_cast<int>(i) + 1) + "_";
@@ -1018,6 +1035,7 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     lpEngine.prepare(currentSampleRate, &bands);
     pitchTracker.prepare(currentSampleRate); pitchRunning = false;
     unmask.prepare(currentSampleRate);
+    spectral.prepare(currentSampleRate); specWasOn = false;
     followHave.fill(false); followLog.fill(0.0); followAmt.fill(1.0);
     for (auto& f : bandFollowFreq) f.store(0.0f, std::memory_order_relaxed);
     pitchF0.store(0.0f, std::memory_order_relaxed); pitchConf.store(0.0f, std::memory_order_relaxed);
@@ -1025,7 +1043,7 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     phaseActive = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
     phaseFade = 1.0;
     for (auto& b : bands) b.setLinearPhase(phaseActive == 2);
-    setLatencySamples(phaseActive == 2 ? kLinearPhaseLatency : 0);
+    setLatencySamples((phaseActive == 2 ? kLinearPhaseLatency : 0) + (isUnmaskSpectralOn() ? fidiu::SpectralUnmask::kLatency : 0));
     smoothBypassGain = 1.0;
     smoothBypassMix = (fidiu::GlobalTrackingBypassBus::state().load(std::memory_order_relaxed) || instanceBypass.load(std::memory_order_relaxed)) ? 1.0 : 0.0;
     smoothTransMasterLin = std::pow(10.0, static_cast<double>(loadParam(cachedGlobal.transMasterGain, 0.0f)) / 20.0);
@@ -1043,7 +1061,7 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
 
 void FidiuSplitEQAudioProcessor::handleAsyncUpdate() {
     const int m = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
-    setLatencySamples(m == 2 ? kLinearPhaseLatency : 0);
+    setLatencySamples((m == 2 ? kLinearPhaseLatency : 0) + (isUnmaskSpectralOn() ? fidiu::SpectralUnmask::kLatency : 0));
 }
 
 bool FidiuSplitEQAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -1133,7 +1151,8 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     // Pure 0.0 ms zero-latency bypass fast-path once crossfade has fully settled into bypass
     const int phaseTarget = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
     const double phaseStep = 1.0 / std::max(16.0, 0.010 * srSafe);   // 10 ms mode-switch fade
-    if (trackingBypassed && smoothBypassMix >= 0.9999 && phaseActive == phaseTarget && phaseActive != 2) {
+    const bool specOn = isUnmaskSpectralOn();
+    if (trackingBypassed && smoothBypassMix >= 0.9999 && phaseActive == phaseTarget && phaseActive != 2 && !specOn) {
         smoothBypassMix = 1.0;
 
         const auto* rL = buffer.getReadPointer(inIdxL);
@@ -1571,6 +1590,21 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         profUs[6].store(std::max((float) total, pk * 0.995f), std::memory_order_relaxed);   // peak, slow decay
         profBlock.store(numSamples, std::memory_order_relaxed);
     }
+    // Unmask Spectral: a per-frequency cut on the finished signal (it adds its own latency, reported to the host)
+    if (specOn) {
+        if (!specWasOn) { spectral.reset(); specWasOn = true; }
+        fidiu::SpectralUnmask::Params sp;
+        sp.selfMode = loadParam(cachedGlobal.umSpecSelf, 0.0f) > 0.5f;
+        sp.stereo = juce::jlimit(0, 3, static_cast<int>(loadParam(cachedGlobal.umStereo, 0.0f)));
+        sp.balance = loadParam(cachedGlobal.umBalance, 0.0f) * 0.01f;
+        sp.depthDb = loadParam(cachedGlobal.umDepth, 6.0f);
+        sp.detail = loadParam(cachedGlobal.umDetail, 55.0f) * 0.01f;
+        sp.releaseMs = loadParam(cachedGlobal.umRelease, 120.0f);
+        sp.bypass = trackingBypassed;
+        spectral.process(buffer.getWritePointer(outIdxL), buffer.getWritePointer(outIdxR), hasSC ? scL : nullptr, hasSC ? scR : nullptr, numSamples, sp);
+    } else {
+        specWasOn = false;
+    }
     anaWp.store(awp, std::memory_order_release);
     if (ringBuf) ringBuf->ringWritePos.store(wp, std::memory_order_release);
     meterInL.store(static_cast<float>(peakInL), std::memory_order_relaxed);
@@ -1831,6 +1865,14 @@ bool FidiuSplitEQAudioProcessor::consumeUnmaskReady() {
     unmaskPending = false;
     if (st != fidiu::UnmaskEngine::State::Done) return true;   // NoSidechain / TooQuiet: the window explains it, nothing is changed
 
+    // Spectral mode: the analysis only tells the engine where masking is likely, no bands are placed
+    if (isUnmaskSpectralOn()) {
+        const auto res = unmask.analyse(fidiu::UnmaskEngine::kMaxPeaks);
+        spectral.setWeights(res.score.data());
+        unmaskInfo = 0;
+        return true;
+    }
+
     // a previous Unmask result goes away first (its bands become free again)
     for (const auto& r : unmaskRows) {
         const auto p = "b" + juce::String(r.band + 1) + "_";
@@ -1900,6 +1942,8 @@ void FidiuSplitEQAudioProcessor::rebuildUnmaskRows() {
 }
 
 void FidiuSplitEQAudioProcessor::reapplyUnmask() {
+    if (isUnmaskSpectralOn()) return;   // the nodes are parked while Spectral is on
+    const int nodesStereo = unmaskNodesStereo.load(std::memory_order_relaxed);
     const float strength = unmaskStrengthPct.load(std::memory_order_relaxed), releaseMs = unmaskReleaseMs.load(std::memory_order_relaxed);
     for (auto& row : unmaskRows) {
         const auto p = "b" + juce::String(row.band + 1) + "_";
@@ -1920,6 +1964,7 @@ void FidiuSplitEQAudioProcessor::reapplyUnmask() {
         plan.dynTransThreshAuto = plan.dynTonalThreshAuto = true;      // the threshold rides the slow average of the sidechain level in the band
         plan.dynTransAttackMs = plan.dynTonalAttackMs = 10.0; plan.dynTransReleaseMs = plan.dynTonalReleaseMs = releaseMs;
         plan.scScope = fidiu::SidechainScope::InBand; plan.scSource = fidiu::SidechainSource::External;
+        plan.stereoMode = nodesStereo == 1 ? fidiu::StereoMode::Mid : (nodesStereo == 2 ? fidiu::StereoMode::Side : fidiu::StereoMode::Stereo);
         applyAnalyzedBandPlan(plan, strength);
         setParamValue(p + "placed", 1.0f);
         if (row.hasWritten) for (int k = 0; k < kUnmaskTracked; ++k) if (mod[(size_t) k]) setParamValue(p + kUnmaskIds[k], keep[(size_t) k]);
@@ -1928,6 +1973,24 @@ void FidiuSplitEQAudioProcessor::reapplyUnmask() {
         for (int k = 0; k < kUnmaskTracked; ++k) if (!(row.hasWritten && mod[(size_t) k])) row.written[(size_t) k] = paramNow(p + kUnmaskIds[k]);
         row.hasWritten = true;
     }
+}
+
+void FidiuSplitEQAudioProcessor::setUnmaskSpectral(bool on) {
+    if (on == isUnmaskSpectralOn()) return;
+    if (on) {
+        // park the nodes: switched off, remembered
+        for (auto& r : unmaskRows) { setParamValue("b" + juce::String(r.band + 1) + "_on", 0.0f); r.written[0] = 0.0f; }
+        setParamValue("umSpecOn", 1.0f);
+    } else {
+        setParamValue("umSpecOn", 0.0f);
+        for (auto& r : unmaskRows) { setParamValue("b" + juce::String(r.band + 1) + "_on", r.enabled ? 1.0f : 0.0f); r.written[0] = r.enabled ? 1.0f : 0.0f; }
+        reapplyUnmask();
+    }
+}
+
+void FidiuSplitEQAudioProcessor::setUnmaskNodesStereo(int m) {
+    unmaskNodesStereo.store(juce::jlimit(0, 2, m), std::memory_order_relaxed);
+    reapplyUnmask();
 }
 
 void FidiuSplitEQAudioProcessor::setUnmaskRowEnabled(int i, bool on) {
@@ -1939,6 +2002,11 @@ void FidiuSplitEQAudioProcessor::setUnmaskRowEnabled(int i, bool on) {
 }
 
 void FidiuSplitEQAudioProcessor::undoUnmask() {
+    if (isUnmaskSpectralOn()) {   // Spectral: Undo switches it off and forgets what was learned
+        spectral.clearWeights();
+        setUnmaskSpectral(false);
+        return;
+    }
     if (!canUndoUnmask()) return;
     apvts.replaceState(preUnmaskSnapshot.createCopy());
     preUnmaskSnapshot = juce::ValueTree(); unmaskRows.clear(); hasUnmaskResult = false; unmaskInfo = 0;

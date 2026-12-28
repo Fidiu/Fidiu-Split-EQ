@@ -186,8 +186,8 @@ public:
                 "Folderul Widening are preseturi pentru a l\304\203rgi un sunet. O surs\304\203 MONO nu are Side, deci Width nu o poate l\304\203rgi: preseturile Mono \303\256mpart spectrul \303\256n regiuni \310\231i panoreaz\304\203 regiunile vecine de p\304\203r\310\233i opuse (panoramare pe frecven\310\233\304\203), f\304\203r\304\203 \303\256nt\303\242rziere, deci f\304\203r\304\203 comb filtering; sub aproximativ 150 Hz totul r\304\203m\303\242ne \303\256n centru. Pan-ul r\304\203m\303\242ne la maximum 70 %, deci suma mono se schimb\304\203 cu mai pu\310\233in de 1 dB. Fiecare instrument are regiunile lui, \303\256n trei intensit\304\203\310\233i: Subtle, Medium, Wide. Preseturile Stereo sunt pentru surse deja stereo: cresc Width pe regiuni (Mid scade pu\310\233in, Side cre\310\231te), p\304\203streaz\304\203 basul mono cu un low cut pe Side \310\231i, unde se potrive\310\231te, l\304\203rgesc fluxul Tonal mai mult dec\303\242t Transient, ca lovitura s\304\203 r\304\203m\303\242n\304\203 \303\256n centru. Nu folosi preseturile Stereo pe o surs\304\203 mono: Width n-o poate l\304\203rgi \310\231i doar \303\256i coboar\304\203 nivelul. Dac\304\203 Smart Analyze g\304\203se\310\231te o surs\304\203 mono, te trimite aici. Intensitatea e un punct de plecare: judec-o dup\304\203 ureche \310\231i verific\304\203 \303\256n mono."));
             body.add("", "Pitch Follow", tr("Pitch Follow makes a band follow the note that is playing. Click Follow under the filter type of a band: the window sets the source range (Bass 20-300 Hz, Voice 80-1000 Hz, Lead 200-2000 Hz), the harmonic (x1 = the fundamental, x2 = the 2nd harmonic ... x8), fine tuning in cents and a lower and an upper limit the band never leaves. The detector listens to the Tonal stream, so clicks and noise do not move the band. Glide sets how fast the band moves to a new note, Sensitivity how readily a weak or noisy note is accepted. With no clear note the band either holds its last frequency or fades back to 0 dB. On the graph a violet line marks the detected note, small ticks its harmonics (the band's one is highlighted) and a chip shows note, Hz and confidence; while a band follows, its FREQ knob becomes HARM. On test signals a new bass note is locked in 55 to 70 ms, so the band moves just after the attack. In Linear Phase the filters cannot move in real time: the band stays where it was. The Pitch Follow folder has starting points for bass, 808, voice, lead and pluck.",
                 "Pitch Follow face o band\304\203 s\304\203 urm\304\203reasc\304\203 nota care se c\303\242nt\304\203. Apas\304\203 Follow sub tipul de filtru al unei benzi: fereastra alege domeniul sursei (Bass 20-300 Hz, Voice 80-1000 Hz, Lead 200-2000 Hz), armonica (x1 = fundamentala, x2 = armonica a 2-a ... x8), acordajul fin \303\256n cen\310\233i \310\231i o limit\304\203 de jos \310\231i una de sus pe care banda nu le dep\304\203\310\231e\310\231te. Detectorul ascult\304\203 fluxul Tonal, deci clicurile \310\231i zgomotul nu mi\310\231c\304\203 banda. Glide stabile\310\231te c\303\242t de repede se mut\304\203 banda la o not\304\203 nou\304\203, Sensibilitate c\303\242t de u\310\231or e acceptat\304\203 o not\304\203 slab\304\203 sau zgomotoas\304\203. F\304\203r\304\203 o not\304\203 clar\304\203, banda fie \303\256\310\231i \310\233ine ultima frecven\310\233\304\203, fie revine la 0 dB. Pe grafic o linie violet arat\304\203 nota detectat\304\203, liniu\310\233e mici armonicele ei (cea a benzii e eviden\310\233iat\304\203) \310\231i o etichet\304\203 d\304\203 nota, Hz \310\231i \303\256ncrederea; c\303\242t timp o band\304\203 urm\304\203re\310\231te, butonul ei FREQ devine HARM. Pe semnale de test, o not\304\203 nou\304\203 de bas e prins\304\203 \303\256n 55\342\200\22370 ms, deci banda se mut\304\203 imediat dup\304\203 atac. \303\216n Linear Phase filtrele nu se pot mi\310\231ca \303\256n timp real: banda r\304\203m\303\242ne unde era. Folderul Pitch Follow are puncte de plecare pentru bas, 808, voce, lead \310\231i pluck."));
-            body.add("", "Unmask", tr("Unmask keeps another track clear. Send that track to this one through the external sidechain (FL Studio: Mixer, select this track, right-click the other track's send arrow = Sidechain to this track). Click Unmask in the top bar, then Analyze 5 s while both play. The plugin finds where both are loud at the same time and puts up to 8 dynamic bands (violet) on bands 13-24: this track gives way only while the sidechain is loud there. Strength scales the cut, Release sets how fast it lets go, each row has its own On / Off, Undo restores everything.",
-                "Unmask las\304\203 loc unei alte piste. Trimite pista respectiv\304\203 spre aceasta prin sidechain-ul extern (FL Studio: Mixer, selectezi aceast\304\203 pist\304\203, click dreapta pe s\304\203geata de send a celeilalte = Sidechain to this track). Apas\304\203 Unmask \303\256n bara de sus, apoi Analyze 5 s cu ambele pe play. Pluginul g\304\203se\310\231te unde sunt tare \303\256n acela\310\231i timp \310\231i pune p\303\242n\304\203 la 8 benzi dinamice (violet) pe benzile 13-24: aceast\304\203 pist\304\203 cedeaz\304\203 doar c\303\242nd sidechain-ul e tare acolo. Strength scaleaz\304\203 t\304\203ierea, Release alege c\303\242t de repede las\304\203, fiecare r\303\242nd are On / Off, Undo readuce totul."));
+            body.add("", "Unmask", tr("Unmask keeps another track clear. Send that track to this one through the external sidechain (FL Studio: Mixer, select this track, right-click the other track's send arrow = Sidechain to this track). Click Unmask in the top bar, then Analyze 5 s while both play. The plugin finds where both are loud at the same time and puts up to 8 dynamic bands (violet) on bands 13-24: this track gives way only while the sidechain is loud there. Strength scales the cut, Release sets how fast it lets go, each row has its own On / Off, Undo restores everything. Spectral mode instead cuts on every frequency of the whole signal (no nodes): Listen to = Sidechain or This track (its own resonances), Stereo = Stereo / Mid / Side / Both with a Balance, Depth = largest cut, Detail = how narrow and selective. It adds latency (shown in the window).",
+                "Unmask las\304\203 loc unei alte piste. Trimite pista respectiv\304\203 spre aceasta prin sidechain-ul extern (FL Studio: Mixer, selectezi aceast\304\203 pist\304\203, click dreapta pe s\304\203geata de send a celeilalte = Sidechain to this track). Apas\304\203 Unmask \303\256n bara de sus, apoi Analyze 5 s cu ambele pe play. Pluginul g\304\203se\310\231te unde sunt tare \303\256n acela\310\231i timp \310\231i pune p\303\242n\304\203 la 8 benzi dinamice (violet) pe benzile 13-24: aceast\304\203 pist\304\203 cedeaz\304\203 doar c\303\242nd sidechain-ul e tare acolo. Strength scaleaz\304\203 t\304\203ierea, Release alege c\303\242t de repede las\304\203, fiecare r\303\242nd are On / Off, Undo readuce totul. Modul Spectral taie \303\256n schimb pe fiecare frecven\310\233\304\203 a \303\256ntregului semnal (f\304\203r\304\203 noduri): Ascult\304\203 = Sidechain sau Aceast\304\203 pist\304\203 (rezonan\310\233ele ei), Stereo = Stereo / Mid / Side / Both cu Balance, Depth = t\304\203ierea maxim\304\203, Detail = c\303\242t de \303\256ngust \310\231i selectiv. Adaug\304\203 laten\310\233\304\203 (afi\310\231at\304\203 \303\256n fereastr\304\203)."));
             body.add("", tr("Presets", "Preseturi"), tr("Click the preset name for a menu with one submenu per category (EDM, Hip-Hop & Trap, Rock & Metal, 808, Fix, ...), then User and Browse / Search. The preset browser has two columns: categories on the left (Default, User Presets, then the factory categories) and the presets of the selected category on the right, without the category name repeated. Typing in Search looks through all categories at once. 'Save user preset' stores your own settings; the arrows next to the name step through the factory list. The Templates category holds Flat 5 / 6 / 7: 5, 6 or 7 flat (0 dB) bands already on the graph, Low Shelf first, High Shelf last and Bells between, as a starting point. At the bottom of the preset menu, Save overwrites the active user preset and Save as... asks for a name. Your own presets can be deleted (with a confirmation) from User > Delete... or by right-clicking them in the browser; factory presets can never be deleted.",
                 "Click pe numele presetului deschide un meniu cu c\303\242te un submeniu pe categorie (EDM, Hip-Hop & Trap, Rock & Metal, 808, Fix, ...), apoi User \310\231i R\304\203sfoie\310\231te / Caut\304\203. Browserul de preseturi are dou\304\203 coloane: categoriile \303\256n st\303\242nga (Default, User Presets, apoi categoriile din fabric\304\203) \310\231i presetele categoriei selectate \303\256n dreapta, f\304\203r\304\203 numele categoriei repetat. C\304\203utarea ia \303\256n calcul toate categoriile deodat\304\203. 'Salveaz\304\203 preset' p\304\203streaz\304\203 set\304\203rile tale; s\304\203ge\310\233ile de l\303\242ng\304\203 nume parcurg lista din fabric\304\203. Categoria Templates con\310\233ine Flat 5 / 6 / 7: 5, 6 sau 7 benzi plate (0 dB) deja pe grafic, Low Shelf la \303\256nceput, High Shelf la sf\303\242r\310\231it \310\231i Bell-uri la mijloc, ca punct de plecare. La baza meniului de preseturi, Salveaz\304\203 suprascrie presetul t\304\203u activ, iar Salveaz\304\203 ca... cere un nume. Presetele tale pot fi \310\231terse (cu confirmare) din User > \310\230terge... sau cu click dreapta pe ele \303\256n browser; presetele din fabric\304\203 nu pot fi \310\231terse niciodat\304\203."));
         } else if (t == 1) {
@@ -621,7 +621,7 @@ private:
 };
 
 // ------------------------------------------------------------------------------------------------
-// UnmaskPop - Unmask (V3): listens to this track and to the external sidechain for 5 s, then places dynamic bands where the sidechain masks this track
+// UnmaskPop - Unmask (V3): Nodes mode listens for 5 s and places dynamic bands where the sidechain masks this track; Spectral mode cuts per frequency on the whole signal
 class UnmaskPop : public PopCard {
 public:
     explicit UnmaskPop(Ctx c) : cx(c) {
@@ -629,58 +629,127 @@ public:
         goBtn.onClick = [this] { if (cx.proc.unmask.isListening()) return; cx.proc.startUnmask(); refresh(); };
         undoBtn.setButtonText(tr("Undo", "Anuleaz\304\203")); undoBtn.accent(pal().amber); addAndMakeVisible(undoBtn);
         undoBtn.onClick = [this] { cx.proc.undoUnmask(); cx.commit(); refresh(); };
-        for (auto* sl : { &strength, &maxB, &release }) { sl->accent = pal().violet; addAndMakeVisible(*sl); }
+        onBtn.accent(pal().violet); addChildComponent(onBtn);
+        onBtn.onClick = [this] { cx.proc.setUnmaskSpectral(!cx.proc.isUnmaskSpectralOn()); cx.commit(); refresh(); };
+        modeSeg.setItems({ "Nodes", "Spectral" }); modeSeg.setSmall(true); modeSeg.setAccents({ pal().violet, pal().violet }); addAndMakeVisible(modeSeg);
+        modeSeg.onChange = [this](int i) { cx.proc.setUnmaskSpectral(i == 1); cx.commit(); refresh(); };
+        listenSeg.setItems({ "Sidechain", tr("This track", "Aceast\304\203 pist\304\203") }); listenSeg.setSmall(true); listenSeg.setAccents({ pal().violet, pal().violet }); addChildComponent(listenSeg);
+        listenSeg.onChange = [this](int i) { cx.proc.setUnmaskParam("umSpecSelf", (float) i); cx.commit(); refresh(); };
+        stereoSeg.setSmall(true); addAndMakeVisible(stereoSeg);
+        stereoSeg.onChange = [this](int i) {
+            if (cx.proc.isUnmaskSpectralOn()) cx.proc.setUnmaskParam("umStereo", (float) i); else cx.proc.setUnmaskNodesStereo(i);
+            cx.commit(); refresh(); };
+        for (auto* sl : { &strength, &maxB, &release, &balance, &depth, &detail, &sRelease }) { sl->accent = pal().violet; addChildComponent(*sl); }
         strength.setRange(0, 100, 60, 1); strength.onInput = [this](double v) { cx.proc.unmaskStrengthPct.store((float) v); cx.proc.reapplyUnmask(); repaint(); };
         maxB.setRange(1, 8, 6, 1);        maxB.onInput = [this](double v) { cx.proc.setUnmaskMaxBands((int) std::lround(v)); cx.commit(); refresh(); };
         release.setRange(20, 500, 120, 1); release.onInput = [this](double v) { cx.proc.unmaskReleaseMs.store((float) v); cx.proc.reapplyUnmask(); repaint(); };
+        balance.setRange(-100, 100, 0, 1); balance.onInput = [this](double v) { cx.proc.setUnmaskParam("umBalance", (float) v); repaint(); };
+        depth.setRange(0, 18, 6, 0.5);     depth.onInput = [this](double v) { cx.proc.setUnmaskParam("umDepth", (float) v); repaint(); };
+        detail.setRange(0, 100, 55, 1);    detail.onInput = [this](double v) { cx.proc.setUnmaskParam("umDetail", (float) v); repaint(); };
+        sRelease.setRange(20, 500, 120, 1); sRelease.onInput = [this](double v) { cx.proc.setUnmaskParam("umRelease", (float) v); repaint(); };
         for (int i = 0; i < 8; ++i) {
             auto& t = tog[(size_t) i]; t.accent(pal().violet); addChildComponent(t);
             t.onClick = [this, i] { auto& r = cx.proc.getUnmaskRow(i); cx.proc.setUnmaskRowEnabled(i, !r.enabled); cx.commit(); refresh(); };
         }
         refresh();
     }
-    static constexpr int kW = 394, kH = 500;
+    static constexpr int kW = 394;
+    std::function<void()> onSizeChange;
+
+    // vertical layout of the current mode: every row's y, used by resized(), paint() and wantedHeight()
+    struct Lay { int mode = 58, listen = -1, stereo = 0, balance = -1, analyze = -1, prog = -1, s1 = 0, s2 = 0, s3 = 0, rows = -1, info = 0, bottom = 0; };
+    Lay lay() const {
+        Lay l; const bool sp = cx.proc.isUnmaskSpectralOn(); const bool self = cx.proc.getUnmaskParam("umSpecSelf") > 0.5f;
+        int y = 58; l.mode = y; y += 34;
+        if (sp) { l.listen = y; y += 34; }
+        l.stereo = y; y += 34;
+        if (sp && cx.proc.getUnmaskParam("umStereo") > 2.5f) { l.balance = y; y += 30; }
+        y += 6;
+        if (!sp || !self) { l.analyze = y; y += 34; l.prog = y; y += 14; }
+        l.s1 = y + 14; l.s2 = l.s1 + 30; l.s3 = l.s2 + 30; y = l.s3 + 22;
+        if (sp) { l.info = y; y += 70; }
+        else { l.rows = y + 6; y += 6 + 22 + 8 * 24 + 6; l.info = y; y += 52; }
+        l.bottom = y + 44; return l;
+    }
+    int wantedHeight() const { return lay().bottom; }
     void refresh() {
-        auto& pr = cx.proc;
+        auto& pr = cx.proc; const bool sp = pr.isUnmaskSpectralOn(); const bool self = pr.getUnmaskParam("umSpecSelf") > 0.5f;
+        const auto L = lay(); const int stereoVal = sp ? juce::jlimit(0, 3, (int) std::lround(pr.getUnmaskParam("umStereo"))) : pr.unmaskNodesStereo.load();
+        modeSeg.setSelected(sp ? 1 : 0);
+        listenSeg.setSelected(self ? 1 : 0);
+        if (stereoSeg.getNumItems() != (sp ? 4 : 3)) { if (sp) stereoSeg.setItems({ "Stereo", "Mid", "Side", "Both" }); else stereoSeg.setItems({ "Stereo", "Mid", "Side" }); stereoSeg.setAccents(std::vector<juce::Colour>(sp ? 4 : 3, pal().violet)); }
+        stereoSeg.setSelected(stereoVal);
         const bool listening = pr.unmask.isListening();
         goBtn.setButtonText(listening ? tr("Listening...", "Ascult...") : tr("Analyze 5 s", "Analizeaz\304\203 5 s")); goBtn.setOn(listening);
-        undoBtn.setEnabled(pr.canUndoUnmask());
+        undoBtn.setEnabled(sp || pr.canUndoUnmask());
         strength.setValue(pr.unmaskStrengthPct.load()); maxB.setValue(pr.unmaskMaxBands.load()); release.setValue(pr.unmaskReleaseMs.load());
-        const int n = pr.getUnmaskRowCount();
+        balance.setValue(pr.getUnmaskParam("umBalance")); depth.setValue(pr.getUnmaskParam("umDepth")); detail.setValue(pr.getUnmaskParam("umDetail")); sRelease.setValue(pr.getUnmaskParam("umRelease"));
+        onBtn.setButtonText(sp ? tr("Spectral: on", "Spectral: pornit") : tr("Spectral: off", "Spectral: oprit")); onBtn.setOn(sp);
+        auto vis = [](juce::Component& c, bool v) { if (c.isVisible() != v) c.setVisible(v); };
+        vis(listenSeg, sp); vis(balance, L.balance >= 0); vis(goBtn, L.analyze >= 0); vis(onBtn, sp);
+        vis(strength, !sp); vis(maxB, !sp); vis(release, !sp); vis(depth, sp); vis(detail, sp); vis(sRelease, sp);
+        const int n = sp ? 0 : pr.getUnmaskRowCount();
         for (int i = 0; i < 8; ++i) {
-            auto& t = tog[(size_t) i]; const bool vis = i < n;
-            if (vis) { const bool on = pr.getUnmaskRow(i).enabled; t.setButtonText(on ? "On" : "Off"); t.setOn(on); }
-            if (t.isVisible() != vis) t.setVisible(vis);
+            auto& t = tog[(size_t) i]; const bool v = i < n;
+            if (v) { const bool on = pr.getUnmaskRow(i).enabled; t.setButtonText(on ? "On" : "Off"); t.setOn(on); }
+            vis(t, v);
         }
+        if (L.bottom != lastBottom) { lastBottom = L.bottom; resized(); if (onSizeChange) onSizeChange(); }
         repaint();
     }
     void resized() override {
-        const int W = getWidth(), x = 110, w = W - x - 62;
-        goBtn.setBounds(14, 62, W - 28, 26);
-        strength.setBounds(x, 112, w, 24); maxB.setBounds(x, 142, w, 24); release.setBounds(x, 172, w, 24);
-        for (int i = 0; i < 8; ++i) tog[(size_t) i].setBounds(W - 14 - 46, 238 + i * 24, 46, 20);
-        undoBtn.setBounds(14, kH - 40, 90, 26);
+        const auto L = lay(); const int W = getWidth(), x = 110, w = W - x - 62;
+        modeSeg.setBounds(x, L.mode - 12, W - x - 14, 24);
+        if (L.listen >= 0) listenSeg.setBounds(x, L.listen - 12, W - x - 14, 24);
+        stereoSeg.setBounds(x, L.stereo - 12, W - x - 14, 24);
+        if (L.balance >= 0) balance.setBounds(x, L.balance - 12, w - 20, 24);
+        if (L.analyze >= 0) goBtn.setBounds(14, L.analyze, W - 28, 26);
+        const bool sp = cx.proc.isUnmaskSpectralOn();
+        if (sp) { depth.setBounds(x, L.s1 - 12, w, 24); detail.setBounds(x, L.s2 - 12, w, 24); sRelease.setBounds(x, L.s3 - 12, w, 24); }
+        else { strength.setBounds(x, L.s1 - 12, w, 24); maxB.setBounds(x, L.s2 - 12, w, 24); release.setBounds(x, L.s3 - 12, w, 24); }
+        for (int i = 0; i < 8; ++i) tog[(size_t) i].setBounds(W - 14 - 46, (L.rows >= 0 ? L.rows + 22 : 0) + i * 24, 46, 20);
+        undoBtn.setBounds(14, L.bottom - 40, 90, 26); onBtn.setBounds(114, L.bottom - 40, W - 128, 26);
     }
     void paint(juce::Graphics& g) override {
-        PopCard::paint(g); const auto& pl = pal(); auto& pr = cx.proc; const int W = getWidth();
+        PopCard::paint(g); const auto& pl = pal(); auto& pr = cx.proc; const int W = getWidth(); const auto L = lay(); const bool sp = pr.isUnmaskSpectralOn();
         drawSection(g, "Unmask", juce::Rectangle<int>(14, 12, W - 28, 18));
-        const auto st = pr.unmask.state(); const bool bus = pr.externalSidechainBusEnabled.load();
+        const auto st = pr.unmask.state(); const bool bus = pr.externalSidechainBusEnabled.load(); const bool self = pr.getUnmaskParam("umSpecSelf") > 0.5f;
         g.setFont(mono(11.0f));
-        g.setColour(bus ? pl.green : pl.coral);
-        g.drawText(bus ? tr("Sidechain connected", "Sidechain conectat") : tr("No sidechain input", "Nu exist\304\203 intrare sidechain"), juce::Rectangle<int>(14, 36, W - 28, 20), juce::Justification::centredLeft);
-        // progress bar
-        auto bar = juce::Rectangle<float>(14.0f, 94.0f, (float) W - 28.0f, 4.0f); g.setColour(pl.line2); g.fillRoundedRectangle(bar, 2.0f);
-        const float prog = st == fidiu::UnmaskEngine::State::Listening ? pr.unmask.progress() : (st == fidiu::UnmaskEngine::State::Idle ? 0.0f : 1.0f);
-        g.setColour(pl.violet); g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * juce::jlimit(0.0f, 1.0f, prog)), 2.0f);
-        drawLabel(g, "Strength", { 14, 112, 92, 24 }); drawLabel(g, tr("Max bands", "Benzi max"), { 14, 142, 92, 24 }); drawLabel(g, "Release", { 14, 172, 92, 24 });
-        g.setColour(pl.amber); g.setFont(mono(11.0f));
-        auto val = [&](int y, const juce::String& t) { g.drawText(t, juce::Rectangle<int>(W - 60, y, 52, 24), juce::Justification::centredRight); };
-        val(112, juce::String((int) pr.unmaskStrengthPct.load()) + " %"); val(142, juce::String(pr.unmaskMaxBands.load())); val(172, juce::String((int) pr.unmaskReleaseMs.load()) + " ms");
-        g.setColour(pl.line2); g.drawLine(14.0f, 208.0f, (float) W - 14.0f, 208.0f, 1.0f);
-        drawSection(g, tr("Masking found", "Mascare g\304\203sit\304\203"), juce::Rectangle<int>(14, 214, W - 28, 18));
+        if (!(sp && self)) { g.setColour(bus ? pl.green : pl.coral); g.drawText(bus ? tr("Sidechain connected", "Sidechain conectat") : tr("No sidechain input", "Nu exist\304\203 intrare sidechain"), juce::Rectangle<int>(14, 32, W - 28, 18), juce::Justification::centredLeft); }
+        drawLabel(g, "Mode", { 14, L.mode - 12, 92, 24 }); drawLabel(g, tr("Stereo", "Stereo"), { 14, L.stereo - 12, 92, 24 });
+        if (L.listen >= 0) drawLabel(g, tr("Listen to", "Ascult\304\203"), { 14, L.listen - 12, 92, 24 });
+        auto val = [&](int y, const juce::String& t) { g.setColour(pl.amber); g.setFont(mono(11.0f)); g.drawText(t, juce::Rectangle<int>(W - 60, y - 12, 52, 24), juce::Justification::centredRight); };
+        if (L.balance >= 0) {
+            drawLabel(g, "Balance", { 14, L.balance - 12, 92, 24 });
+            const int b = (int) std::lround(pr.getUnmaskParam("umBalance"));
+            g.setColour(pl.amber); g.setFont(mono(10.0f)); g.drawText(b == 0 ? juce::String("M = S") : (b > 0 ? juce::String("S +") + juce::String(b) : juce::String("M +") + juce::String(-b)), juce::Rectangle<int>(W - 80, L.balance - 12, 72, 24), juce::Justification::centredRight);
+        }
+        if (L.prog >= 0) {
+            auto bar = juce::Rectangle<float>(14.0f, (float) L.prog, (float) W - 28.0f, 4.0f); g.setColour(pl.line2); g.fillRoundedRectangle(bar, 2.0f);
+            const float prog = st == fidiu::UnmaskEngine::State::Listening ? pr.unmask.progress() : (st == fidiu::UnmaskEngine::State::Idle ? 0.0f : 1.0f);
+            g.setColour(pl.violet); g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * juce::jlimit(0.0f, 1.0f, prog)), 2.0f);
+        }
+        if (sp) {
+            drawLabel(g, "Depth", { 14, L.s1 - 12, 92, 24 }); drawLabel(g, "Detail", { 14, L.s2 - 12, 92, 24 }); drawLabel(g, "Release", { 14, L.s3 - 12, 92, 24 });
+            val(L.s1, juce::String(pr.getUnmaskParam("umDepth"), 1) + " dB"); val(L.s2, juce::String((int) pr.getUnmaskParam("umDetail")) + " %"); val(L.s3, juce::String((int) pr.getUnmaskParam("umRelease")) + " ms");
+            g.setColour(pl.line2); g.drawLine(14.0f, (float) L.info - 8.0f, (float) W - 14.0f, (float) L.info - 8.0f, 1.0f);
+            g.setColour(pl.text2); g.setFont(mono(10.5f)); g.drawText(tr("Latency", "Laten\310\233\304\203") + "  +" + juce::String(juce::roundToInt(1000.0 * fidiu::SpectralUnmask::kLatency / juce::jmax(8000.0, pr.getSampleRate()))) + " ms", juce::Rectangle<int>(14, L.info - 2, W - 28, 16), juce::Justification::centredLeft);
+            const int mw = pr.spectral.monoWarning(); const int stv = (int) std::lround(pr.getUnmaskParam("umStereo"));
+            juce::String msg;
+            if (mw == 1 && (stv == 2 || stv == 3)) msg = tr("The source is mono: Side has nothing to cut.", "Sursa e mono: Side nu are ce t\304\203ia.");
+            else if (mw == 2 && (stv == 2 || stv == 3)) msg = tr("The sidechain is mono: Side has nothing to compare with.", "Sidechain-ul e mono: Side nu are cu ce s\304\203 se compare.");
+            else if (!self && !bus) msg = tr("No sidechain signal. FL Studio: select this track in the Mixer, right-click the send arrow of the other track and choose Sidechain to this track.", "Nu vine sidechain. FL Studio: selectezi aceast\304\203 pist\304\203 \303\256n Mixer, click dreapta pe s\304\203geata de send a celeilalte \310\231i alegi Sidechain to this track.");
+            else msg = self ? tr("Reduces narrow peaks that stick out of the track's own spectrum. Wide cuts in the bass, narrower toward mids and highs.", "Reduce v\303\242rfurile \303\256nguste care ies din spectrul pistei. T\304\203ieturi late \303\256n bas, mai \303\256nguste spre medii \310\231i \303\256nalte.") : tr("This track gives way only where the sidechain is loud, on every frequency. Wide cuts in the bass, narrower toward the highs.", "Aceast\304\203 pist\304\203 cedeaz\304\203 doar unde sidechain-ul e tare, pe fiecare frecven\310\233\304\203. T\304\203ieturi late \303\256n bas, mai \303\256nguste spre \303\256nalte.");
+            g.setColour(mw != 0 && (stv == 2 || stv == 3) ? pl.coral : pl.text3); g.setFont(ui(10.0f)); g.drawFittedText(msg, juce::Rectangle<int>(14, L.info + 16, W - 28, 50), juce::Justification::topLeft, 4);
+            return;
+        }
+        drawLabel(g, "Strength", { 14, L.s1 - 12, 92, 24 }); drawLabel(g, tr("Max bands", "Benzi max"), { 14, L.s2 - 12, 92, 24 }); drawLabel(g, "Release", { 14, L.s3 - 12, 92, 24 });
+        val(L.s1, juce::String((int) pr.unmaskStrengthPct.load()) + " %"); val(L.s2, juce::String(pr.unmaskMaxBands.load())); val(L.s3, juce::String((int) pr.unmaskReleaseMs.load()) + " ms");
+        g.setColour(pl.line2); g.drawLine(14.0f, (float) L.rows - 4.0f, (float) W - 14.0f, (float) L.rows - 4.0f, 1.0f);
+        drawSection(g, tr("Masking found", "Mascare g\304\203sit\304\203"), juce::Rectangle<int>(14, L.rows, W - 28, 18));
         const int n = pr.getUnmaskRowCount();
         for (int i = 0; i < n; ++i) {
-            const auto& r = pr.getUnmaskRow(i); const int y = 238 + i * 24;
+            const auto& r = pr.getUnmaskRow(i); const int y = L.rows + 22 + i * 24;
             const float rangeDb = (float) r.baseRangeDb * pr.unmaskStrengthPct.load() * 0.01f;
             g.setColour(r.enabled ? pl.text : pl.text3); g.setFont(mono(11.0f));
             g.drawText(juce::String(r.band + 1), juce::Rectangle<int>(14, y, 24, 20), juce::Justification::centredLeft);
@@ -693,15 +762,17 @@ public:
         juce::String msg;
         if (st == fidiu::UnmaskEngine::State::NoSidechain || (!bus && st == fidiu::UnmaskEngine::State::Idle))
             msg = tr("No sidechain signal. FL Studio: select this track in the Mixer, then right-click the send arrow of the other track and choose Sidechain to this track. Then set the Source of the dynamic bands to External.", "Nu vine sidechain. FL Studio: selectezi aceast\304\203 pist\304\203 \303\256n Mixer, apoi click dreapta pe s\304\203geata de send a celeilalte piste \310\231i alegi Sidechain to this track.");
-        else if (st == fidiu::UnmaskEngine::State::TooQuiet) msg = tr("Too quiet: both tracks must play at the same time during the 5 seconds.", "Prea lini\310\231te: ambele piste trebuie s\304\203 c\303\242nt\304\203 \303\256n acela\310\231i timp \303\256n cele 5 secunde.");
+        else if (st == fidiu::UnmaskEngine::State::TooQuiet) msg = tr("Too quiet: both tracks must play at the same time during the 5 seconds.", "Prea lini\310\231te: ambele piste trebuie s\304\203 c\303\242nte \303\256n acela\310\231i timp \303\256n cele 5 secunde.");
         else if (st == fidiu::UnmaskEngine::State::Done && n == 0) msg = pr.getUnmaskInfo() == 1 ? tr("No free band: bands 13-24 are in use.", "Nu mai sunt benzi libere: 13-24 sunt ocupate.") : tr("No masking found. The two tracks do not fight for the same frequencies.", "Nu s-a g\304\203sit mascare. Cele dou\304\203 piste nu se bat pe acelea\310\231i frecven\310\233e.");
-        else if (n > 0) msg = tr("Dynamic: each band cuts only while the sidechain is loud there.", "Dinamic: fiecare band\304\203 taie doar c\303\242nd sidechain-ul e tare acolo.");
+        else if (n > 0) msg = tr("Dynamic: each band cuts only while the sidechain is loud there. Mid / Side applies to every band.", "Dinamic: fiecare band\304\203 taie doar c\303\242nd sidechain-ul e tare acolo. Mid / Side se aplic\304\203 tuturor benzilor.");
         else msg = tr("Play both tracks, then press Analyze.", "Porne\310\231te ambele piste, apoi apas\304\203 Analizeaz\304\203.");
         g.setColour(pl.text3); g.setFont(ui(10.0f));
-        g.drawFittedText(msg, juce::Rectangle<int>(14, 238 + 8 * 24 + 6, W - 28, 52), juce::Justification::topLeft, 4);
+        g.drawFittedText(msg, juce::Rectangle<int>(14, L.info, W - 28, 48), juce::Justification::topLeft, 4);
     }
 private:
-    Ctx cx; FButton goBtn{ "", FButton::Flat }, undoBtn{ "", FButton::Flat }; FSlider strength, maxB, release; std::array<FButton, 8> tog{ FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip } };
+    Ctx cx; int lastBottom = 0;
+    FButton goBtn{ "", FButton::Flat }, undoBtn{ "", FButton::Flat }, onBtn{ "", FButton::Flat }; FSeg modeSeg, listenSeg, stereoSeg; FSlider strength, maxB, release, balance, depth, detail, sRelease;
+    std::array<FButton, 8> tog{ FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip }, FButton{ "", FButton::Chip } };
 };
 
 } // namespace fidiu::ui

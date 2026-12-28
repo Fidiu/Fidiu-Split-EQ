@@ -1352,3 +1352,10 @@ Pachet decis în discuțiile din 20.12; punctele de mai jos sunt toate făcute (
 - Unmask, Max bands live (de facut impreuna cu respectarea ajustarilor manuale): mutarea glisorului recalculeaza pe loc din spectrele pastrate (fara alta ascultare de 5 s), adauga/scoate benzi in ordinea scorului; benzile ajustate manual raman neatinse; Analyze ramane pentru o masuratoare noua.
 - Pitch Follow in Linear Phase (28.12.2026): fereastra Pitch Follow arata acum avertisment rosu + buton "Switch to Zero Latency" cand modul e Linear Phase; la pornirea Follow apare un toast.
 - IMPLEMENTAT (28.12.2026): Unmask respecta ajustarile manuale (orice parametru schimbat de utilizator pe o banda Unmask nu mai e suprascris de Strength / Release / Max bands); Max bands e live (adauga / scoate benzi din analiza pastrata, benzile editate sau sterse manual nu sunt atinse); Follow se reseteaza cand Unmask ocupa o banda libera.
+
+## V3 - Unmask Spectral (28.12.2026)
+- Mod nou in fereastra Unmask: Nodes | Spectral. Spectral = taiere per frecventa pe tot semnalul (STFT 4096 / hop 1024), latenta 4096 esantioane (~85 ms la 48 kHz), raportata gazdei doar cat timp e pornit.
+- Listen to: Sidechain (Unmask spectral) sau This track (suppressor de rezonante). Stereo: Stereo / Mid / Side / Both + Balance. Depth / Detail / Release. Latimea taieturii si timpii depind automat de frecventa (late si lente in bas).
+- Analyze (cu sidechain) invata ponderile "unde e probabila mascarea"; Undo opreste Spectral. Nodes: Stereo / Mid / Side pe toate benzile Unmask.
+- Motor: Source/DSP/SpectralUnmask.h, test: tools/tests/spectral_check.cpp. Parametri APVTS noi: umSpecOn, umSpecSelf, umStereo, umBalance, umDepth, umDetail, umRelease.
+- De verificat in FL: latenta, Mid/Side, cat de curat suna la Depth mare, mesajul de mono.

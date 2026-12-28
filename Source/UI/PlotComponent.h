@@ -304,6 +304,7 @@ public:
         g.setOpacity(1.0f);
         drawPreview(g);
         drawPitchFollow(g);
+        drawSpectralCut(g);
         g.restoreState();
         drawPiano(g);
         g.setOpacity((bypass ? 0.35f : 1.0f) * (1.0f - 0.70f * grabA));
@@ -622,6 +623,24 @@ private:
         return juce::String(nn[((mi % 12) + 12) % 12]) + juce::String(mi / 12 - 1) + (cents == 0 ? juce::String() : (cents > 0 ? " +" : " ") + juce::String(cents));
     }
     // while a band follows: a thin violet line on the detected note, small ticks for its harmonics (the selected band's one is highlighted), the band's limits and a chip with note, Hz and confidence
+    // Unmask Spectral: the live per-frequency cut hangs from the top of the plot (about 6 px per dB)
+    void drawSpectralCut(juce::Graphics& g) {
+        if (!proc.isUnmaskSpectralOn()) return;
+        const auto p = P(); const float top = p.getY() + 2.0f; const auto vio = pal().violet;
+        juce::Path area; area.startNewSubPath(p.getX(), top);
+        bool any = false;
+        for (int i = 0; i < fidiu::SpectralUnmask::kCurvePts; ++i) {
+            const double f = 20.0 * std::pow(1000.0, (double) i / (double) (fidiu::SpectralUnmask::kCurvePts - 1));
+            const float cut = proc.spectral.curveAt(i);
+            if (cut > 0.05f) any = true;
+            const float x = juce::jlimit(p.getX(), p.getRight(), (float) xOf(f));
+            area.lineTo(x, top + juce::jmin(p.getHeight() * 0.4f, cut * 6.0f));
+        }
+        area.lineTo(p.getRight(), top); area.closeSubPath();
+        g.setColour(vio.withAlpha(any ? 0.40f : 0.12f)); g.fillPath(area);
+        g.setColour(vio.withAlpha(0.75f)); g.strokePath(area, juce::PathStrokeType(1.0f));
+    }
+
     void drawPitchFollow(juce::Graphics& g) {
         const float f0 = proc.pitchF0.load(std::memory_order_relaxed); const auto p = P();
         int nFol = 0; for (int i = 0; i < kNumBands; ++i) if (bv[(size_t) i].on && ps.b[(size_t) i].follow.getBool()) ++nFol;
