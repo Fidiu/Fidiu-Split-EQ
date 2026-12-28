@@ -661,7 +661,8 @@ private:
             auto& h = ps.b[(size_t) i]; auto& b = bv[(size_t) i];
             b.on = h.on.getBool(); b.placed = b.on || h.placed.getBool(); b.split = h.split.getBool(); b.type = h.type.getInt(); b.freq = h.freq.get();
             b.fStatic = b.freq; b.fol = h.follow.getBool();
-            { const float ff = h.follow.getBool() ? proc.bandFollowFreq[(size_t) i].load(std::memory_order_relaxed) : 0.0f; if (ff > 1.0f) b.freq = ff; }   // Pitch Follow: node, curve and labels sit on the frequency the band is following right now b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();
+            { const float ff = h.follow.getBool() ? proc.bandFollowFreq[(size_t) i].load(std::memory_order_relaxed) : 0.0f; if (ff > 1.0f) b.freq = ff; }
+            b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();   // (Pitch Follow above: node, curve and labels sit on the frequency the band is following right now)
             b.dTon = h.dynT.on.getBool(); b.dNon = h.dynN.on.getBool();
             b.rngT = h.dynT.range.get(); b.rngN = h.dynN.range.get(); b.ceilT = h.dynT.ceiling.get(); b.ceilN = h.dynN.ceiling.get();
             b.grT = proc.bandTransGrDb[(size_t) i].load(std::memory_order_relaxed); b.grN = proc.bandTonalGrDb[(size_t) i].load(std::memory_order_relaxed);
