@@ -48,6 +48,25 @@ int main() {
       const double d200 = goertzelDb(o, a, b, 6000, sr) - goertzelDb(y, a - NodeSpectral::kLatency, b - NodeSpectral::kLatency, 6000, sr);
       check(d1k < -6.0 && d1k > -10.0, "Tonal range -9: sine at 1 kHz is reduced (dB)", d1k);
       check(std::abs(d200) < 0.5, "outside the region (6 kHz) nothing changes (dB)", d200); }
+    // B2) positive Range = expansion: the resonance is raised, a value above kMaxBoost is limited
+    { e.reset(); NodeSpectral::Params p; p.node[3] = node(0, 1000, 1.0f, 0, 6, 1, 0);
+      Sig s = makeSig(n, 0.2, 0.03, false, false, 0.0, 2); std::vector<double> y; auto o = run(e, s, p, false, nullptr, &y);
+      const size_t a = (size_t) (2.0 * sr), b = (size_t) (2.9 * sr);
+      const double d1k = goertzelDb(o, a, b, 1000, sr) - goertzelDb(y, a - NodeSpectral::kLatency, b - NodeSpectral::kLatency, 1000, sr);
+      const double d6k = goertzelDb(o, a, b, 6000, sr) - goertzelDb(y, a - NodeSpectral::kLatency, b - NodeSpectral::kLatency, 6000, sr);
+      check(d1k > 4.0 && d1k < 7.0, "Tonal range +6: sine at 1 kHz is raised (dB)", d1k);
+      check(std::abs(d6k) < 0.5, "boost: outside the region nothing changes (dB)", d6k); }
+    { e.reset(); NodeSpectral::Params p; p.node[3] = node(0, 1000, 1.0f, 0, 30, 1, 0);
+      Sig s = makeSig(n, 0.2, 0.03, false, false, 0.0, 2); std::vector<double> y; auto o = run(e, s, p, false, nullptr, &y);
+      const size_t a = (size_t) (2.0 * sr), b = (size_t) (2.9 * sr);
+      const double d1k = goertzelDb(o, a, b, 1000, sr) - goertzelDb(y, a - NodeSpectral::kLatency, b - NodeSpectral::kLatency, 1000, sr);
+      check(d1k > 10.0 && d1k < 12.6, "Range +30 is limited to +12 dB (dB)", d1k); }
+    // B3) Transient cut and Tonal boost on the same node at the same time
+    { e.reset(); NodeSpectral::Params p; p.node[3] = node(0, 1000, 1.0f, -6, 6, 1, 0);
+      Sig s = makeSig(n, 0.2, 0.03, false, false, 0.0, 2); std::vector<double> y; auto o = run(e, s, p, false, nullptr, &y);
+      const size_t a = (size_t) (2.0 * sr), b = (size_t) (2.9 * sr);
+      const double d1k = goertzelDb(o, a, b, 1000, sr) - goertzelDb(y, a - NodeSpectral::kLatency, b - NodeSpectral::kLatency, 1000, sr);
+      check(d1k > 4.0 && d1k < 7.0, "Tonal boost with a Transient cut on the node (dB)", d1k); }
     // C) the same resonance sits in the Transient stream, only the Tonal range is set: no cut
     { e.reset(); NodeSpectral::Params p; p.node[3] = node(0, 1000, 1.0f, 0, -9, 1, 0);
       Sig s = makeSig(n, 0.2, 0.03, true, false, 0.0, 3); std::vector<double> y; auto o = run(e, s, p, false, nullptr, &y);

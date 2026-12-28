@@ -25,12 +25,13 @@ namespace fidiu {
 class NodeSpectral {
 public:
     static constexpr int kN = 4096, kHop = 1024, kHalf = kN / 2, kLatency = kN, kAcc = 2 * kN, kYRing = 8192, kNodes = 24, kCurvePts = 128;
+    static constexpr double kMaxBoost = 12.0;
 
     struct Node {
         bool active = false;
         int type = 0;                                   // 0 Bell, 1 Low shelf, 2 High shelf
         float freq = 1000.0f, q = 1.0f;
-        std::array<float, 2> range{ { 0.0f, 0.0f } };   // dB (<= 0) for the Transient and the Tonal stream; 0 = no cut on that stream
+        std::array<float, 2> range{ { 0.0f, 0.0f } };   // dB for the Transient and the Tonal stream: negative = spectral compression (cut), positive = spectral expansion (boost, limited to kMaxBoost); 0 = off
         float detail = 0.55f;                           // 0..1: broad and gentle ... narrow and selective
         int source = 1;                                 // 0 All, 1 Split (the stream itself), 2 External sidechain
         int stereo = 0;                                 // 0 Stereo, 1 Mid, 2 Side
@@ -85,7 +86,7 @@ public:
         for (auto& c : curve) c.store(0.0f, std::memory_order_relaxed);
     }
 
-    // live reading for the UI: the cut of one stream of one node in dB (>= 0) on 128 log-spaced points 20 Hz .. 20 kHz
+    // live reading for the UI: the size of the cut (or of the boost, for a positive Range) of one stream of one node in dB (>= 0) on 128 log-spaced points 20 Hz .. 20 kHz
     float curveAt(int node, int stream, int i) const noexcept {
         return curve[(size_t) ((std::clamp(node, 0, kNodes - 1) * 2 + std::clamp(stream, 0, 1)) * kCurvePts + std::clamp(i, 0, kCurvePts - 1))].load(std::memory_order_relaxed);
     }
@@ -180,7 +181,7 @@ private:
     static constexpr double kRefDb = 62.3;
 
     // amount 0..1 per bin of where this signal should be reduced. B != nullptr: competition with the sidechain
-    void amount(const std::vector<double>& A, const std::vector<double>* B, std::vector<double>& out, double d, bool tAuto, double tDb) noexcept {
+    void amount(const std::vector<double>& A, const std::vector<double>* B, std::vector<double>& out, double d, bool tAuto, double tDb, bool invert = false) noexcept {
         for (int k = 0; k <= kHalf; ++k) pA[(size_t) k] = A[(size_t) k] * A[(size_t) k];
         bool gate = true;
         if (B != nullptr) {
@@ -192,7 +193,7 @@ private:
             gate = (aMax - kRefDb > -85.0) && (bMax - kRefDb > -85.0);
             for (int k = 1; k <= kHalf; ++k) {
                 if (!gate) { redTmp[(size_t) k] = 0.0; continue; }
-                const double c = std::clamp((pB[(size_t) k] - pA[(size_t) k] + 6.0) / 12.0, 0.0, 1.0);
+                const double c = invert ? std::clamp((pA[(size_t) k] - pB[(size_t) k] + 6.0) / 12.0, 0.0, 1.0) : std::clamp((pB[(size_t) k] - pA[(size_t) k] + 6.0) / 12.0, 0.0, 1.0);
                 const double wa = smooth01(-50.0, -20.0, pA[(size_t) k] - aMax), wb = smooth01(-40.0, -15.0, pB[(size_t) k] - bMax);
                 redTmp[(size_t) k] = c * wa * wb;
             }
@@ -262,7 +263,11 @@ private:
             }
             for (int s = 0; s < 2; ++s) {
                 auto& cur = state[(size_t) ni][(size_t) s];
-                const double depth = (nd.active && nd.range[(size_t) s] < -0.05f) ? -(double) nd.range[(size_t) s] : 0.0;
+                const double rg = (double) nd.range[(size_t) s];
+                const bool boost = rg > 0.05;
+                const double depth = (nd.active && std::abs(rg) > 0.05) ? (boost ? std::min(rg, kMaxBoost) : -rg) : 0.0;
+                if (depth > 0.0) lastSgn[(size_t) ni][(size_t) s] = boost ? -1.0 : 1.0;
+                const double sgn = lastSgn[(size_t) ni][(size_t) s];
                 if (depth <= 0.0 && !hot[(size_t) ni][(size_t) s]) { zeroCurve(ni, s); continue; }
                 if (depth > 0.0) {
                     const int ch = nd.stereo == 1 ? 1 : (nd.stereo == 2 ? 2 : 0);
@@ -271,7 +276,7 @@ private:
                     if (ext && !needSc) { std::fill(target.begin(), target.end(), 0.0); }
                     else {
                         const int set = (nd.source == 1) ? s : 2;
-                        if (ext) amount(getMag(2, ch), &getMag(3, ch), amt, d, true, 0.0);
+                        if (ext) amount(getMag(2, ch), &getMag(3, ch), amt, d, true, 0.0, boost);
                         else amount(getMag(set, ch), nullptr, amt, d, nd.threshAuto[(size_t) s], (double) nd.threshDb[(size_t) s]);
                         for (int k = 0; k <= kHalf; ++k) target[(size_t) k] = depth * (double) regionW[(size_t) ni][(size_t) k] * amt[(size_t) k];
                     }
@@ -293,8 +298,8 @@ private:
                 const bool toM = (nd.stereo != 2), toS = (nd.stereo != 1);
                 for (int k = 1; k < kHalf; ++k) {
                     const double c = cur[(size_t) k];
-                    if (toM) accRed[(size_t) s][0][(size_t) k] += c;
-                    if (toS) accRed[(size_t) s][1][(size_t) k] += c;
+                    if (toM) accRed[(size_t) s][0][(size_t) k] += sgn * c;
+                    if (toS) accRed[(size_t) s][1][(size_t) k] += sgn * c;
                 }
                 if (alive) anyRed = true;
                 // display curve of this node and stream
@@ -310,8 +315,8 @@ private:
         // linear gains per stream, then the correction = what each stream loses
         for (int s = 0; s < 2; ++s) for (int k = 0; k <= kHalf; ++k) {
             const bool edge = (k == 0 || k == kHalf);
-            gM[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::min(accRed[(size_t) s][0][(size_t) k], 36.0) / 20.0);
-            gS[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::min(accRed[(size_t) s][1][(size_t) k], 36.0) / 20.0);
+            gM[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::clamp(accRed[(size_t) s][0][(size_t) k], -kMaxBoost, 36.0) / 20.0);
+            gS[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::clamp(accRed[(size_t) s][1][(size_t) k], -kMaxBoost, 36.0) / 20.0);
         }
         for (int k = 0; k <= kHalf; ++k) {
             const size_t a = (size_t) k;
@@ -341,6 +346,7 @@ private:
     std::array<Spec, 3> spec;
     std::array<std::array<std::vector<double>, 3>, 4> mag; std::array<std::array<bool, 3>, 4> haveMag{};
     std::array<std::array<std::vector<double>, 2>, 2> accRed;
+    std::array<std::array<double, 2>, kNodes> lastSgn{};
     std::array<std::vector<double>, 2> gM, gS;
     std::array<std::array<std::vector<double>, 2>, kNodes> state;
     std::array<std::array<bool, 2>, kNodes> hot{};

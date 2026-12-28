@@ -653,7 +653,7 @@ private:
             for (int st = 0; st < 2; ++st) {
                 if (comb && st == 1) break;
                 if (!(st == 0 ? prefs().showT : prefs().showN) && !comb) continue;
-                const double rg = std::min(0.0, st == 0 ? b.tG : b.nG);
+                const double rg = std::clamp(st == 0 ? b.tG : b.nG, -30.0, fidiu::NodeSpectral::kMaxBoost);
                 const float yR = yOf(rg * nodeK(b.type));
                 juce::Path area, line; bool started = false;
                 const int n = juce::jmax(24, (int) (p.getWidth() / 3.0f));
@@ -672,7 +672,7 @@ private:
                 g.setColour(vio.withAlpha(dim ? 0.35f : 0.85f)); g.fillPath(dashed);
                 // live cut of this stream (hangs from the 0 dB line, same scale as the Range)
                 if (!prefs().reducedAnim) {
-                    juce::Path cut; bool cs = false; const double rr = std::max(0.5, -rg);
+                    juce::Path cut; bool cs = false; const double rr = std::max(0.5, std::abs(rg));
                     for (int k = 0; k < fidiu::NodeSpectral::kCurvePts; ++k) {
                         const double f = 20.0 * std::pow(1000.0, (double) k / (double) (fidiu::NodeSpectral::kCurvePts - 1));
                         const float red = proc.nodeSpec.curveAt(i, st, k);

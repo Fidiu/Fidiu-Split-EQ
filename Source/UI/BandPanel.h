@@ -372,13 +372,13 @@ private:
         if (!already) { h.soloT.commitBool(wantT); h.soloN.commitBool(wantN); } else if (multi) { h.soloT.commitBool(false); h.soloN.commitBool(false); }
     }
 
-    // Spectral on: the gains become Ranges (<= 0, a visible -3 dB when both are flat) and the type must be one with a region (Bell, shelves); off: the detector scope i (0 / 1)
+    // Spectral on: the gains become Ranges (negative = compression, positive = expansion up to +12 dB; a visible -3 dB when both are flat) and the type must be one with a region (Bell, shelves); off: the detector scope i (0 / 1)
     void setSpectralMode(bool on, int scope) {
         auto& h = ps.b[(size_t) plot.sel];
         if (on) {
             if (h.type.getInt() > 2) setBandType(h, 0);
-            float t = std::min(0.0f, h.tGain.get()), n = std::min(0.0f, h.nGain.get());
-            if (t > -0.05f && n > -0.05f) { t = -3.0f; n = -3.0f; }
+            float t = std::min(h.tGain.get(), (float) fidiu::NodeSpectral::kMaxBoost), n = std::min(h.nGain.get(), (float) fidiu::NodeSpectral::kMaxBoost);
+            if (std::abs(t) < 0.05f && std::abs(n) < 0.05f) { t = -3.0f; n = -3.0f; }
             h.tGain.commit(t); h.nGain.commit(n); h.specOn.commitBool(true); h.on.commitBool(true);
         } else { h.specOn.commitBool(false); h.scScope.commit((float) juce::jlimit(0, 1, scope)); }
         rebind(); layoutNow(); if (hooks.commit) hooks.commit(); repaint(); if (onLayoutChange) onLayoutChange();

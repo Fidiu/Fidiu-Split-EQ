@@ -1371,3 +1371,4 @@ Pachet decis în discuțiile din 20.12; punctele de mai jos sunt toate făcute (
 - Limite acceptate: ~85 ms de decalaj la activarea primului nod spectral; Post din analizor nu arata taietul spectral.
 - Regula: comentariile din cod nu au voie sa afecteze codul (// doar pe rand propriu sau la sfarsitul real al liniei, niciodata cu backslash la final).
 - Test: tools/tests/nodespectral_check.cpp (11 verificari).
+- Noduri spectrale, expansiune: Range pozitiv = boost spectral (pana la +12 dB) pe frecventele care ies in evidenta; fiecare flux isi are semnul; cu sidechain extern boost-ul ridica unde cealalta pista lasa loc (opusul cutului din Unmask). Test: nodespectral_check (+6, limita +12, mix cut/boost).

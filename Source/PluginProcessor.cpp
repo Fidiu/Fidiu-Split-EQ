@@ -1308,7 +1308,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
 
         // Spectral node (V3): the band does not filter any more; its Transient / Tonal gains (<= 0) are the Ranges of the spectral engine and its dynamics are not used
         const bool specBand = loadParam(cb.specOn, 0.0f) > 0.5f && s.type <= fidiu::FilterType::HighShelf;
-        const double specRangeT = std::min(0.0, static_cast<double>(loadParam(cb.tGain, 0.0f))), specRangeN = std::min(0.0, static_cast<double>(loadParam(cb.nGain, 0.0f)));
+        const double specRangeT = std::clamp(static_cast<double>(loadParam(cb.tGain, 0.0f)), -30.0, 12.0), specRangeN = std::clamp(static_cast<double>(loadParam(cb.nGain, 0.0f)), -30.0, 12.0);
 
         // Independent Transient Dynamics channel
         fidiu::BandDynParams transDyn;
@@ -1350,7 +1350,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
 
         {   // the spectral engine's view of this band
             auto& nn = nsParams.node[i];
-            nn.active = specBand && s.enabled && (specRangeT < -0.05 || specRangeN < -0.05);
+            nn.active = specBand && s.enabled && (std::abs(specRangeT) > 0.05 || std::abs(specRangeN) > 0.05);
             if (specBand) {
                 nn.type = static_cast<int>(s.type); nn.freq = static_cast<float>(s.freqHz); nn.q = loadParam(cb.q, 1.0f);
                 nn.range = { { static_cast<float>(specRangeT), static_cast<float>(specRangeN) } };
