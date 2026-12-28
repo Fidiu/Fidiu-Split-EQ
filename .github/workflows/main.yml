@@ -1,11 +1,11 @@
-name: Build Fidiu Split EQ V2.2.1 (VST3 + Windows Installer)
+name: Build Fidiu Split EQ V3.0.0 (VST3 + Windows Installer)
 
 on:
   push:
-    branches: [ main, master, V3 ]
+    branches: [ main, master, v3 ]
     tags: [ 'v*' ]
   pull_request:
-    branches: [ main, master, V3 ]
+    branches: [ main, master, v3 ]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact_name: Fidiu-Split-EQ-V2.2.1-Windows-x64-VST3
+            artifact_name: Fidiu-Split-EQ-V3.0.0-Windows-x64-VST3
             cmake_args: -A x64 "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO" "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO"
 
     steps:
@@ -79,15 +79,15 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Fidiu-Split-EQ-V2.2.1-Windows-Setup-Installer
-          path: build/Installer/Fidiu-Split-EQ-V2.2.1-Windows-Setup.exe
+          name: Fidiu-Split-EQ-V3.0.0-Windows-Setup-Installer
+          path: build/Installer/Fidiu-Split-EQ-V3.0.0-Windows-Setup.exe
           if-no-files-found: error
 
       - name: Upload debug symbols (.pdb) - Windows only
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Fidiu-Split-EQ-V2.2.1-Windows-PDB-Symbols
+          name: Fidiu-Split-EQ-V3.0.0-Windows-PDB-Symbols
           path: |
             build/**/*.pdb
             !build/**/vc143.pdb
@@ -110,8 +110,8 @@ jobs:
           mkdir -p release-assets
           for dir in artifacts/*; do
             name=$(basename "$dir")
-            if [ -f "$dir/Fidiu-Split-EQ-V2.2.1-Windows-Setup.exe" ]; then
-              cp "$dir/Fidiu-Split-EQ-V2.2.1-Windows-Setup.exe" "release-assets/"
+            if [ -f "$dir/Fidiu-Split-EQ-V3.0.0-Windows-Setup.exe" ]; then
+              cp "$dir/Fidiu-Split-EQ-V3.0.0-Windows-Setup.exe" "release-assets/"
             else
               (cd "$dir" && zip -r "../../release-assets/${name}.zip" .)
             fi
