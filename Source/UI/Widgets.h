@@ -381,6 +381,13 @@ inline void inBand(juce::Graphics& g, R r, juce::Colour c) { const auto b = box(
 inline void wave(juce::Graphics& g, R r, juce::Colour c) { const auto b = box(r); juce::Path p; p.startNewSubPath(b.getX() + 1.0f, b.getCentreY());
     for (int k = 0; k < 4; ++k) { const float x0 = b.getX() + 1.0f + 5.0f * (float) k, a = (k % 2 == 0 ? -1.0f : 1.0f) * 6.5f; p.cubicTo(x0 + 1.0f, b.getCentreY() + a, x0 + 4.0f, b.getCentreY() + a, x0 + 5.0f, b.getCentreY()); }
     g.setColour(c); g.strokePath(p, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded)); }
+// Spectral: a region hanging from a line, with thin cuts inside it
+inline void spectral(juce::Graphics& g, R r, juce::Colour c) {
+    const auto b = box(r); juce::Path a; a.startNewSubPath(b.getX() + 1.0f, b.getY() + 3.0f);
+    a.cubicTo(b.getX() + 6.0f, b.getY() + 3.0f, b.getX() + 7.0f, b.getBottom() - 2.0f, b.getCentreX(), b.getBottom() - 2.0f);
+    a.cubicTo(b.getX() + 15.0f, b.getBottom() - 2.0f, b.getX() + 16.0f, b.getY() + 3.0f, b.getRight() - 1.0f, b.getY() + 3.0f); a.closeSubPath();
+    g.setColour(c.withAlpha(0.22f)); g.fillPath(a); g.setColour(c); g.strokePath(a, juce::PathStrokeType(1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.drawLine(b.getCentreX() - 2.6f, b.getY() + 3.0f, b.getCentreX() - 2.6f, b.getY() + 10.0f, 1.3f); g.drawLine(b.getCentreX() + 2.6f, b.getY() + 3.0f, b.getCentreX() + 2.6f, b.getY() + 8.0f, 1.3f); }
 inline void splitT(juce::Graphics& g, R r, juce::Colour c) { drawTransShape(g, r.getCentreX(), r.getCentreY(), 5.4f, c, 1.7f); }
 inline void splitN(juce::Graphics& g, R r, juce::Colour c) { drawTonalShape(g, r.getCentreX(), r.getCentreY(), 5.4f, c, 1.7f); }
 inline void splitBoth(juce::Graphics& g, R r, juce::Colour c) { drawTransShape(g, r.getCentreX() - 4.6f, r.getCentreY() - 1.4f, 3.7f, c, 1.5f); drawTonalShape(g, r.getCentreX() + 4.4f, r.getCentreY() + 1.6f, 3.5f, c, 1.5f); }

@@ -17,6 +17,7 @@
 #include "DSP/PitchTracker.h"
 #include "DSP/UnmaskEngine.h"
 #include "DSP/SpectralUnmask.h"
+#include "DSP/NodeSpectral.h"
 
 class FidiuSplitEQAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::AudioProcessorValueTreeState::Listener {
 public:
@@ -163,6 +164,17 @@ public:
     // Spectral mode (V3): per-frequency cut on the whole signal instead of nodes. Settings live in the "um*" parameters (saved with the project)
     fidiu::SpectralUnmask spectral;
     bool isUnmaskSpectralOn() const noexcept { return cachedGlobal.umSpecOn != nullptr && cachedGlobal.umSpecOn->load() > 0.5f; }
+    // Spectral nodes (V3): a band switched to Spectral (its gains become the Ranges of the Transient / Tonal stream). The engine adds nodeSpec's latency while one exists
+    fidiu::NodeSpectral nodeSpec;
+    bool nodeSpectralWanted() const noexcept {
+        for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) {
+            const auto& cb = cachedBands[i];
+            if (loadParam(cb.on, 0.0f) > 0.5f && loadParam(cb.specOn, 0.0f) > 0.5f && static_cast<int>(loadParam(cb.type, 0.0f)) <= 2) return true;
+        }
+        return false;
+    }
+    bool isBandSpectral(int i) const noexcept { return i >= 0 && i < fidiu::kNumBands && loadParam(cachedBands[(size_t) i].specOn, 0.0f) > 0.5f && static_cast<int>(loadParam(cachedBands[(size_t) i].type, 0.0f)) <= 2; }
+    int totalLatencySamples(int phaseMode) const noexcept { return (phaseMode == 2 ? kLinearPhaseLatency : 0) + (isUnmaskSpectralOn() ? fidiu::SpectralUnmask::kLatency : 0) + (nodeSpectralWanted() ? fidiu::NodeSpectral::kLatency : 0); }
     void setUnmaskSpectral(bool on);                             // switching on turns the Unmask nodes off (they are kept), switching off brings them back
     void setUnmaskParam(const juce::String& id, float plainValue) { setParamValue(id, plainValue); }
     float getUnmaskParam(const juce::String& id) const { const auto* v = apvts.getRawParameterValue(id); return v != nullptr ? v->load() : 0.0f; }
@@ -227,6 +239,8 @@ private:
         std::atomic<float>* fine = nullptr;
         std::atomic<float>* fLo = nullptr;
         std::atomic<float>* fHi = nullptr;
+        std::atomic<float>* specOn = nullptr;       // Spectral node (V3): the band cuts per frequency bin inside its region instead of filtering
+        std::atomic<float>* specDetail = nullptr;
     };
 
     struct CachedGlobalParams {
@@ -273,6 +287,7 @@ private:
     // Phase mode: 0 Zero Latency (classic IIR), 1 Natural Phase (analog-matched IIR), 2 Linear Phase (FIR, reports latency)
     void handleAsyncUpdate() override;
     bool specWasOn = false;
+    bool nsWasOn = false; fidiu::NodeSpectral::Params nsParams; std::vector<double> nsTL, nsTR, nsNL, nsNR;   // spectral nodes: parameters of this block and the two streams as they reach the output
     void parameterChanged(const juce::String&, float) override { triggerAsyncUpdate(); }
     fidiu::LinearPhaseEngine lpEngine;
     fidiu::LatencyDelay lpDryDelay, lpSoloDelay;      // 6 ch (dry T/N + input L/R), 4 ch (solo sums)

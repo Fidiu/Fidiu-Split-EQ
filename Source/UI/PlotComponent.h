@@ -5,6 +5,7 @@
 #include "EqMath.h"
 #include "SpectrumAnalyzer.h"
 #include "SpectrumGL.h"
+#include "../DSP/NodeSpectral.h"
 #include <set>
 #include <random>
 
@@ -23,7 +24,7 @@ public:
     static constexpr float kPianoH = 22.0f;
     static constexpr float kRightPad = 16.0f;   // like the 14 px on the left: the plot runs on up to the meters; the dB labels are drawn over its right end (the reference)
     struct BV {
-        bool on = false, placed = false, split = false, fol = false; int type = 0; double fStatic = 1000, freq = 1000, q = 1, tG = 0, nG = 0; int slope = 1;
+        bool on = false, placed = false, split = false, fol = false, spec = false; int type = 0; double fStatic = 1000, freq = 1000, q = 1, tG = 0, nG = 0; int slope = 1;
         bool dTon = false, dNon = false; double grT = 0, grN = 0, rngT = 0, rngN = 0, ceilT = 0, ceilN = 0;
     };
 
@@ -305,6 +306,7 @@ public:
         drawPreview(g);
         drawPitchFollow(g);
         drawSpectralCut(g);
+        drawSpectralNodes(g);
         g.restoreState();
         drawPiano(g);
         g.setOpacity((bypass ? 0.35f : 1.0f) * (1.0f - 0.70f * grabA));
@@ -641,6 +643,47 @@ private:
         g.setColour(vio.withAlpha(0.75f)); g.strokePath(area, juce::PathStrokeType(1.0f));
     }
 
+    // Spectral nodes: the region of each spectral band (Freq + Q + type) hangs from the 0 dB line down to its Range (violet); inside it the live cut of each stream
+    void drawSpectralNodes(juce::Graphics& g) {
+        const auto p = P(); const auto& pl = pal(); const auto vio = pl.violet; const float y0 = yOf(0.0);
+        for (int i = 0; i < kNumBands; ++i) {
+            const auto& b = bv[(size_t) i]; if (!b.on || !b.spec) continue;
+            const bool comb = combinedBV(b);
+            const bool dim = (sel >= 0 && sel < kNumBands && sel != i);
+            for (int st = 0; st < 2; ++st) {
+                if (comb && st == 1) break;
+                if (!(st == 0 ? prefs().showT : prefs().showN) && !comb) continue;
+                const double rg = std::min(0.0, st == 0 ? b.tG : b.nG);
+                const float yR = yOf(rg * nodeK(b.type));
+                juce::Path area, line; bool started = false;
+                const int n = juce::jmax(24, (int) (p.getWidth() / 3.0f));
+                std::vector<float> xs((size_t) n + 1), ys((size_t) n + 1);
+                for (int k = 0; k <= n; ++k) {
+                    const double f = VF0 * std::exp(LR * (double) k / (double) n);
+                    const double w = fidiu::NodeSpectral::regionWeight(b.type, b.freq, b.q, f);
+                    xs[(size_t) k] = xOf(f); ys[(size_t) k] = y0 + (yR - y0) * (float) w;
+                }
+                area.startNewSubPath(xs[0], y0);
+                for (int k = 0; k <= n; ++k) { area.lineTo(xs[(size_t) k], ys[(size_t) k]); }
+                area.lineTo(xs[(size_t) n], y0); area.closeSubPath();
+                g.setColour(vio.withAlpha(dim ? 0.07f : (i == sel ? 0.20f : 0.12f))); g.fillPath(area);
+                for (int k = 0; k <= n; ++k) { if (!started) { line.startNewSubPath(xs[(size_t) k], ys[(size_t) k]); started = true; } else line.lineTo(xs[(size_t) k], ys[(size_t) k]); }
+                const float dash[2] = { 4.0f, 3.0f }; juce::Path dashed; juce::PathStrokeType(1.2f).createDashedStroke(dashed, line, dash, 2);
+                g.setColour(vio.withAlpha(dim ? 0.35f : 0.85f)); g.fillPath(dashed);
+                // live cut of this stream (hangs from the 0 dB line, same scale as the Range)
+                if (!prefs().reducedAnim) {
+                    juce::Path cut; bool cs = false; const double rr = std::max(0.5, -rg);
+                    for (int k = 0; k < fidiu::NodeSpectral::kCurvePts; ++k) {
+                        const double f = 20.0 * std::pow(1000.0, (double) k / (double) (fidiu::NodeSpectral::kCurvePts - 1));
+                        const float red = proc.nodeSpec.curveAt(i, st, k);
+                        const float x = xOf(f), y = y0 + (yR - y0) * (float) std::clamp((double) red / rr, 0.0, 1.0);
+                        if (!cs) { cut.startNewSubPath(x, y); cs = true; } else cut.lineTo(x, y);
+                    }
+                    g.setColour((comb ? pl.amber : (st == 0 ? transColour(pl) : tonalColour(pl))).withAlpha(dim ? 0.4f : 0.95f)); g.strokePath(cut, juce::PathStrokeType(1.6f));
+                }
+            }
+        }
+    }
     void drawPitchFollow(juce::Graphics& g) {
         const float f0 = proc.pitchF0.load(std::memory_order_relaxed); const auto p = P();
         int nFol = 0; for (int i = 0; i < kNumBands; ++i) if (bv[(size_t) i].on && ps.b[(size_t) i].follow.getBool()) ++nFol;
@@ -683,6 +726,8 @@ private:
             { const float ff = h.follow.getBool() ? proc.bandFollowFreq[(size_t) i].load(std::memory_order_relaxed) : 0.0f; if (ff > 1.0f) b.freq = ff; }
             b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();   // (Pitch Follow above: node, curve and labels sit on the frequency the band is following right now)
             b.dTon = h.dynT.on.getBool(); b.dNon = h.dynN.on.getBool();
+            b.spec = proc.isBandSpectral(i);
+            if (b.spec) { b.dTon = false; b.dNon = false; }
             b.rngT = h.dynT.range.get(); b.rngN = h.dynN.range.get(); b.ceilT = h.dynT.ceiling.get(); b.ceilN = h.dynN.ceiling.get();
             b.grT = proc.bandTransGrDb[(size_t) i].load(std::memory_order_relaxed); b.grN = proc.bandTonalGrDb[(size_t) i].load(std::memory_order_relaxed);
             if (!std::isfinite(b.grT)) b.grT = 0.0; if (!std::isfinite(b.grN)) b.grN = 0.0;
@@ -732,7 +777,7 @@ private:
     }
     bool hfAnalog() const { return ps.g.hf.getBool(); }   // Cramping-Free HF parameter (default on), same flag the DSP uses in every latency mode
     double bandDbAt(const BV& b, double f, int s) const {
-        if (!b.on) return 0.0;
+        if (!b.on || b.spec) return 0.0;
         const double g = s == 0 ? b.tG : b.nG;
         if (!hasGain(b.type)) return eq::magDb(b.type, b.freq, b.q, 0.0, b.slope, f, hfAnalog(), sr());
         return eq::magDb(b.type, b.freq, b.q, g, b.slope, f, hfAnalog(), sr());
@@ -743,7 +788,7 @@ private:
     struct CurveKey { bool valid = false; int type = 0, slope = 0, cols = 0; double freq = 0, q = 0, g = 0, sr = 0; bool hf = false; };
     std::array<std::array<CurveKey, 2>, kNumBands> curveKey{}; std::array<std::array<std::vector<float>, 2>, kNumBands> curveBuf;
     const std::vector<float>& bandCurve(int bi, int st, const BV& b, bool hf, double sr) {
-        const double g = st == 0 ? b.tG : b.nG; auto& k = curveKey[(size_t) bi][(size_t) st]; auto& buf = curveBuf[(size_t) bi][(size_t) st];
+        const double g = b.spec ? 0.0 : (st == 0 ? b.tG : b.nG); auto& k = curveKey[(size_t) bi][(size_t) st]; auto& buf = curveBuf[(size_t) bi][(size_t) st];
         const bool same = k.valid && k.type == b.type && k.slope == b.slope && k.cols == cols && k.freq == b.freq && k.q == b.q && k.g == g && k.sr == sr && k.hf == hf && (int) buf.size() == cols;
         if (!same) {
             buf.resize((size_t) cols); for (int i = 0; i < cols; ++i) buf[(size_t) i] = (float) bandDbAt(b, colF[(size_t) i], st);
@@ -1374,6 +1419,7 @@ private:
         const bool off = !b.on;   // disabled band: the node stays, greyed out
         const auto grey = pl.text3.interpolatedWith(pl.text2, 0.3f);
         const bool comb = h.s == 3;   // combined Transient + Tonal node
+        if (b.spec && b.on) { const float rr = comb ? 17.0f : 13.0f; juce::Path rp; rp.addEllipse(h.x - rr, h.y - rr, rr * 2.0f, rr * 2.0f); const float dsh[2] = { 3.0f, 2.5f }; juce::Path dp; juce::PathStrokeType(1.4f).createDashedStroke(dp, rp, dsh, 2); g.setColour(pl.violet.withAlpha(0.95f)); g.fillPath(dp); }
         const auto ring = off ? pl.text2.withAlpha(0.85f) : (h.s == 0 ? transColour(pl) : (h.s == 1 ? tonalColour(pl) : juce::Colours::white));
         if (selected && !comb) { g.setColour((off ? grey : c).withAlpha(0.25f)); g.fillEllipse(h.x - 16, h.y - 16, 32, 32); }   // (the combined node has its own single radial glow below)
         auto dynInd = [&](int st) {
