@@ -1306,7 +1306,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         s.tonalPan = stereoLinked ? s.pan : static_cast<double>(loadParam(cb.nPan, 0.0f));
         s.tonalWidth = stereoLinked ? s.width : static_cast<double>(loadParam(cb.nWidth, 100.0f));
 
-        // Spectral node (V3): like Make Dynamic, but per frequency. The band keeps its static gain (a normal filter); the Dynamic Range (the ring) is the Range of the spectral
+        // Spectral node (V3): like Make Dynamic, but per frequency. The band keeps its static gain (done by the spectral engine as a flat-topped region, so the Range hangs from it); the Dynamic Range (the ring) is the Range of the spectral
         // engine, relative to that gain: negative compresses what stands out, positive expands it. The broadband dynamics of the band are not used.
         const bool specBand = loadParam(cb.specOn, 0.0f) > 0.5f && s.type <= fidiu::FilterType::HighShelf;
         auto specCap = [](double range, double staticGain) { return range > 0.0 ? std::min(range, std::max(0.0, 30.0 - std::max(0.0, staticGain))) : std::max(range, -30.0); };
@@ -1352,7 +1352,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
 
         {   // the spectral engine's view of this band
             auto& nn = nsParams.node[i];
-            nn.active = specBand && s.enabled && (std::abs(specRangeT) > 0.05 || std::abs(specRangeN) > 0.05);
+            nn.active = specBand && s.enabled && (std::abs(specRangeT) > 0.05 || std::abs(specRangeN) > 0.05 || std::abs(s.transientGainDb) > 0.05 || std::abs(s.tonalGainDb) > 0.05);
             if (specBand) {
                 nn.type = static_cast<int>(s.type); nn.freq = static_cast<float>(s.freqHz); nn.q = loadParam(cb.q, 1.0f); nn.slope = juce::jlimit(0, 8, s.slopeIndex);
                 nn.range = { { static_cast<float>(specRangeT), static_cast<float>(specRangeN) } };
@@ -1364,7 +1364,8 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
                 nn.attAuto = { { tAttAuto, nAttAuto } }; nn.relAuto = { { tRelAuto, nRelAuto } };
                 nn.attackMs = { { loadParam(cb.dynAttack, 12.0f), loadParam(cb.dynTonalAttack, 22.0f) } };
                 nn.releaseMs = { { loadParam(cb.dynRelease, 110.0f), loadParam(cb.dynTonalRelease, 180.0f) } };
-                transDyn.enabled = false; tonalDyn.enabled = false;
+                nn.gain = { { static_cast<float>(s.transientGainDb), static_cast<float>(s.tonalGainDb) } };
+                s.transientGainDb = 0.0; s.tonalGainDb = 0.0; transDyn.enabled = false; tonalDyn.enabled = false;
             }
         }
         s.dynEnabled = transDyn.enabled || tonalDyn.enabled;

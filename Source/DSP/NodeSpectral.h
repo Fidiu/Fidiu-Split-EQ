@@ -24,7 +24,7 @@ namespace fidiu {
 
 class NodeSpectral {
 public:
-    static constexpr int kN = 4096, kHop = 1024, kHalf = kN / 2, kLatency = kN, kAcc = 2 * kN, kYRing = 8192, kNodes = 24, kCurvePts = 128;
+    static constexpr int kN = 4096, kHop = 1024, kHalf = kN / 2, kLatency = kN, kAcc = 2 * kN, kYRing = 8192, kNodes = 24, kCurvePts = 256;
     static constexpr double kMaxBoost = 30.0;
 
     struct Node {
@@ -33,6 +33,7 @@ public:
         int slope = 1;                                  // slope index of the band (0..8 = 6, 12, 18, 24, 36, 48, 30, 72, 96 dB/oct): the shape of the region
         float freq = 1000.0f, q = 1.0f;
         std::array<float, 2> range{ { 0.0f, 0.0f } };   // dB for the Transient and the Tonal stream: negative = spectral compression (cut), positive = spectral expansion (boost, limited to kMaxBoost); 0 = off
+        std::array<float, 2> gain{ { 0.0f, 0.0f } };    // dB: the STATIC gain of the node (a flat-topped region filter done by this engine, so the Range hangs from it)
         float detail = 0.55f;                           // 0..1: broad and gentle ... narrow and selective
         int source = 1;                                 // 0 All, 1 Split (the stream itself), 2 External sidechain
         int stereo = 0;                                 // 0 Stereo, 1 Mid, 2 Side
@@ -274,16 +275,28 @@ private:
                 const double depth = (nd.active && std::abs(rg) > 0.05) ? (boost ? std::min(rg, kMaxBoost) : -rg) : 0.0;
                 if (depth > 0.0) lastSgn[(size_t) ni][(size_t) s] = boost ? -1.0 : 1.0;
                 const double sgn = lastSgn[(size_t) ni][(size_t) s];
+                // the region of this stream, shared by the static gain and the Range (cached while type / frequency / Q / slope / size stay the same)
+                const double sg = nd.active ? (double) nd.gain[(size_t) s] : 0.0;
+                const double dReg = std::max(depth, std::abs(sg));
+                if (dReg > 0.05) {
+                    auto& key = regionKey[(size_t) ni][(size_t) s]; auto& rw = regionW[(size_t) ni][(size_t) s];
+                    if (key[0] != (double) nd.type || key[1] != (double) nd.freq || key[2] != (double) nd.q || key[3] != (double) nd.slope || key[4] != dReg) {
+                        key = { { (double) nd.type, (double) nd.freq, (double) nd.q, (double) nd.slope, dReg } };
+                        for (int k = 0; k <= kHalf; ++k) rw[(size_t) k] = (float) regionWeight(nd.type, nd.freq, nd.q, nd.slope, dReg, std::max(1.0, (double) k * sr / (double) kN));
+                    }
+                }
+                // the static gain: a fixed per-bin gain inside the region (positive = boost), added to the same accumulators
+                if (std::abs(sg) > 0.05) {
+                    const bool sM = (nd.stereo != 2), sS = (nd.stereo != 1);
+                    for (int k = 1; k < kHalf; ++k) {
+                        const double v = -sg * (double) regionW[(size_t) ni][(size_t) s][(size_t) k];
+                        if (sM) accRed[(size_t) s][0][(size_t) k] += v;
+                        if (sS) accRed[(size_t) s][1][(size_t) k] += v;
+                    }
+                    anyRed = true;
+                }
                 if (depth <= 0.0 && !hot[(size_t) ni][(size_t) s]) { zeroCurve(ni, s); continue; }
                 if (depth > 0.0) {
-                    // the region of this stream (cached while type / frequency / Q / slope / depth stay the same)
-                    {
-                        auto& key = regionKey[(size_t) ni][(size_t) s]; auto& rw = regionW[(size_t) ni][(size_t) s];
-                        if (key[0] != (double) nd.type || key[1] != (double) nd.freq || key[2] != (double) nd.q || key[3] != (double) nd.slope || key[4] != depth) {
-                            key = { { (double) nd.type, (double) nd.freq, (double) nd.q, (double) nd.slope, depth } };
-                            for (int k = 0; k <= kHalf; ++k) rw[(size_t) k] = (float) regionWeight(nd.type, nd.freq, nd.q, nd.slope, depth, std::max(1.0, (double) k * sr / (double) kN));
-                        }
-                    }
                     const int ch = nd.stereo == 1 ? 1 : (nd.stereo == 2 ? 2 : 0);
                     const double d = std::clamp((double) nd.detail, 0.0, 1.0);
                     const bool ext = (nd.source == 2);
@@ -316,11 +329,19 @@ private:
                     if (toS) accRed[(size_t) s][1][(size_t) k] += sgn * c;
                 }
                 if (alive) anyRed = true;
-                // display curve of this node and stream
-                for (int i = 0; i < kCurvePts; ++i) {
-                    const double f = 20.0 * std::pow(1000.0, (double) i / (double) (kCurvePts - 1));
-                    const int k = std::clamp((int) std::lround(f * (double) kN / sr), 1, kHalf - 1);
-                    curve[(size_t) ((ni * 2 + s) * kCurvePts + i)].store((float) cur[(size_t) k], std::memory_order_relaxed);
+                // display curve of this node and stream: interpolated between the analysis bins (they are ~12 Hz apart in the bass) and lightly smoothed, so the line is not stair-stepped
+                {
+                    float* dst = tmpCurve.data();
+                    for (int i = 0; i < kCurvePts; ++i) {
+                        const double f = 20.0 * std::pow(1000.0, (double) i / (double) (kCurvePts - 1));
+                        const double kf = std::clamp(f * (double) kN / sr, 1.0, (double) kHalf - 2.0); const int k0 = (int) kf; const double fr = kf - (double) k0;
+                        dst[i] = (float) (cur[(size_t) k0] * (1.0 - fr) + cur[(size_t) (k0 + 1)] * fr);
+                    }
+                    for (int pass = 0; pass < 3; ++pass) {
+                        float prev = dst[0];
+                        for (int i = 1; i < kCurvePts - 1; ++i) { const float cv = dst[i]; dst[i] = 0.25f * prev + 0.5f * cv + 0.25f * dst[i + 1]; prev = cv; }
+                    }
+                    for (int i = 0; i < kCurvePts; ++i) curve[(size_t) ((ni * 2 + s) * kCurvePts + i)].store(dst[i], std::memory_order_relaxed);
                 }
             }
         }
@@ -329,8 +350,8 @@ private:
         // linear gains per stream, then the correction = what each stream loses
         for (int s = 0; s < 2; ++s) for (int k = 0; k <= kHalf; ++k) {
             const bool edge = (k == 0 || k == kHalf);
-            gM[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::clamp(accRed[(size_t) s][0][(size_t) k], -kMaxBoost, 36.0) / 20.0);
-            gS[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::clamp(accRed[(size_t) s][1][(size_t) k], -kMaxBoost, 36.0) / 20.0);
+            gM[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::clamp(accRed[(size_t) s][0][(size_t) k], -60.0, 36.0) / 20.0);
+            gS[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::clamp(accRed[(size_t) s][1][(size_t) k], -60.0, 36.0) / 20.0);
         }
         for (int k = 0; k <= kHalf; ++k) {
             const size_t a = (size_t) k;
@@ -368,6 +389,7 @@ private:
     std::vector<float> lowness; std::vector<int> rev;
     int w = 0, hopCount = 0, tmod = 0, wy = 0;
     std::array<std::atomic<float>, (size_t) kNodes * 2 * kCurvePts> curve{};
+    std::array<float, (size_t) kCurvePts> tmpCurve{};
 };
 
 }  // namespace fidiu

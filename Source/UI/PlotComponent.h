@@ -306,7 +306,6 @@ public:
         drawPreview(g);
         drawPitchFollow(g);
         drawSpectralCut(g);
-        drawSpectralNodes(g);
         g.restoreState();
         drawPiano(g);
         g.setOpacity((bypass ? 0.35f : 1.0f) * (1.0f - 0.70f * grabA));
@@ -643,48 +642,17 @@ private:
         g.setColour(vio.withAlpha(0.75f)); g.strokePath(area, juce::PathStrokeType(1.0f));
     }
 
-    // Spectral nodes: the node keeps its static curve; its Range (the ring) hangs from that curve as a violet region (the real node shape, reshaped by the slope: 12 = plain bell,
-    // 96 = nearly a box) and the live curve of each stream moves inside it, up for an expansion and down for a compression
-    void drawSpectralNodes(juce::Graphics& g) {
-        const auto p = P(); const auto& pl = pal(); const auto vio = pl.violet;
-        for (int i = 0; i < kNumBands; ++i) {
-            const auto& b = bv[(size_t) i]; if (!b.on || !b.spec) continue;
-            const bool comb = combinedBV(b);
-            const bool dim = (sel >= 0 && sel < kNumBands && sel != i);
-            for (int st = 0; st < 2; ++st) {
-                if (comb && st == 1) break;
-                if (!(st == 0 ? prefs().showT : prefs().showN) && !comb) continue;
-                const double rg = std::clamp(st == 0 ? b.rngT : b.rngN, -30.0, fidiu::NodeSpectral::kMaxBoost);
-                if (std::abs(rg) < 0.05) continue;
-                const int n = juce::jmax(24, (int) (p.getWidth() / 3.0f));
-                std::vector<float> xs((size_t) n + 1), ya((size_t) n + 1), yb((size_t) n + 1);
-                for (int k = 0; k <= n; ++k) {
-                    const double f = VF0 * std::exp(LR * (double) k / (double) n);
-                    const double w = fidiu::NodeSpectral::regionWeight(b.type, b.freq, b.q, b.slope, std::abs(rg), f), base = bandDbAt(b, f, st);
-                    xs[(size_t) k] = xOf(f); ya[(size_t) k] = yOf(base); yb[(size_t) k] = yOf(base + rg * w);
-                }
-                juce::Path area, line;
-                area.startNewSubPath(xs[0], ya[0]);
-                for (int k = 0; k <= n; ++k) area.lineTo(xs[(size_t) k], yb[(size_t) k]);
-                for (int k = n; k >= 0; --k) area.lineTo(xs[(size_t) k], ya[(size_t) k]);
-                area.closeSubPath();
-                g.setColour(vio.withAlpha(dim ? 0.07f : (i == sel ? 0.20f : 0.12f))); g.fillPath(area);
-                line.startNewSubPath(xs[0], yb[0]); for (int k = 1; k <= n; ++k) line.lineTo(xs[(size_t) k], yb[(size_t) k]);
-                const float dash[2] = { 4.0f, 3.0f }; juce::Path dashed; juce::PathStrokeType(1.2f).createDashedStroke(dashed, line, dash, 2);
-                g.setColour(vio.withAlpha(dim ? 0.35f : 0.85f)); g.fillPath(dashed);
-                if (!prefs().reducedAnim) {
-                    juce::Path cut; bool cs = false;
-                    for (int k = 0; k < fidiu::NodeSpectral::kCurvePts; ++k) {
-                        const double f = 20.0 * std::pow(1000.0, (double) k / (double) (fidiu::NodeSpectral::kCurvePts - 1));
-                        const double red = (double) proc.nodeSpec.curveAt(i, st, k);
-                        const float x = xOf(f), y = yOf(bandDbAt(b, f, st) + (rg > 0.0 ? red : -red));
-                        if (!finXY(x, y)) continue;
-                        if (!cs) { cut.startNewSubPath(x, y); cs = true; } else cut.lineTo(x, y);
-                    }
-                    g.setColour((comb ? pl.amber : (st == 0 ? transColour(pl) : tonalColour(pl))).withAlpha(dim ? 0.4f : 0.95f)); g.strokePath(cut, juce::PathStrokeType(1.6f));
-                }
-            }
-        }
+    // Spectral node live curve (reduction or boost in dB, >= 0) of one stream at frequency f, interpolated between the engine's log-spaced points
+    float specCurve(int node, int st, double f) const {
+        const int n = fidiu::NodeSpectral::kCurvePts;
+        const double t = std::clamp(std::log(std::max(f, 20.0) / 20.0) / std::log(1000.0), 0.0, 1.0) * (double) (n - 1);
+        const int i0 = std::clamp((int) t, 0, n - 2); const float fr = (float) std::clamp(t - (double) i0, 0.0, 1.0);
+        return proc.nodeSpec.curveAt(node, st, i0) * (1.0f - fr) + proc.nodeSpec.curveAt(node, st, i0 + 1) * fr;
+    }
+    // Spectral node: the region at the Range (0..1 of the Range, from the node shape and the slope)
+    static double specRegion(const BV& b, int st, double f) {
+        const double gs = st == 0 ? b.tG : b.nG, rg = std::clamp(st == 0 ? b.rngT : b.rngN, -30.0, fidiu::NodeSpectral::kMaxBoost);
+        return fidiu::NodeSpectral::regionWeight(b.type, b.freq, b.q, b.slope, std::max(std::abs(gs), std::abs(rg)), f);
     }
     void drawPitchFollow(juce::Graphics& g) {
         const float f0 = proc.pitchF0.load(std::memory_order_relaxed); const auto p = P();
@@ -729,10 +697,15 @@ private:
             b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();   // (Pitch Follow above: node, curve and labels sit on the frequency the band is following right now)
             b.dTon = h.dynT.on.getBool(); b.dNon = h.dynN.on.getBool();
             b.spec = proc.isBandSpectral(i);
-            if (b.spec) { b.dTon = false; b.dNon = false; }
             b.rngT = h.dynT.range.get(); b.rngN = h.dynN.range.get(); b.ceilT = h.dynT.ceiling.get(); b.ceilN = h.dynN.ceiling.get();
             b.grT = proc.bandTransGrDb[(size_t) i].load(std::memory_order_relaxed); b.grN = proc.bandTonalGrDb[(size_t) i].load(std::memory_order_relaxed);
             if (!std::isfinite(b.grT)) b.grT = 0.0; if (!std::isfinite(b.grN)) b.grN = 0.0;
+            if (b.spec) {   // a Spectral node: the "gain reduction" is the strongest live cut (or boost) of the stream, signed like the Range
+                for (int st = 0; st < 2; ++st) {
+                    float mx = 0.0f; for (int k = 0; k < fidiu::NodeSpectral::kCurvePts; k += 2) mx = std::max(mx, proc.nodeSpec.curveAt(i, st, k));
+                    const double sg = (st == 0 ? b.rngT : b.rngN) > 0.0 ? 1.0 : -1.0; (st == 0 ? b.grT : b.grN) = sg * (double) mx;
+                }
+            }
             auto sm = [&](double& cur, double tgt) { const double k = std::abs(tgt) > std::abs(cur) ? atk : rel; cur += (tgt - cur) * k; if (std::abs(cur) < 0.01 && std::abs(tgt) < 0.01) cur = 0.0; return cur; };
             b.grT = sm(smGrT[(size_t) i], b.grT); b.grN = sm(smGrN[(size_t) i], b.grN);
         }
@@ -781,20 +754,21 @@ private:
     double bandDbAt(const BV& b, double f, int s) const {
         if (!b.on) return 0.0;
         const double g = s == 0 ? b.tG : b.nG;
+        if (b.spec) return g * specRegion(b, s, f);
         if (!hasGain(b.type)) return eq::magDb(b.type, b.freq, b.q, 0.0, b.slope, f, hfAnalog(), sr());
         return eq::magDb(b.type, b.freq, b.q, g, b.slope, f, hfAnalog(), sr());
     }
     bool cleanMain() const { return prefs().showT && prefs().showN && ps.g.audition.getInt() == 0; }
     // Per-band static response cache: the response of a band only changes when its own parameters (or the column grid, sample rate, HF mode) change,
     // so it is computed once and re-used on every 60 Hz tick (before, every tick re-evaluated bands x 2 streams x columns, ~8 ms with 24 bands).
-    struct CurveKey { bool valid = false; int type = 0, slope = 0, cols = 0; double freq = 0, q = 0, g = 0, sr = 0; bool hf = false; };
+    struct CurveKey { bool valid = false; int type = 0, slope = 0, cols = 0; double freq = 0, q = 0, g = 0, sr = 0; bool hf = false; bool spec = false; double rng = 0; };
     std::array<std::array<CurveKey, 2>, kNumBands> curveKey{}; std::array<std::array<std::vector<float>, 2>, kNumBands> curveBuf;
     const std::vector<float>& bandCurve(int bi, int st, const BV& b, bool hf, double sr) {
-        const double g = st == 0 ? b.tG : b.nG; auto& k = curveKey[(size_t) bi][(size_t) st]; auto& buf = curveBuf[(size_t) bi][(size_t) st];
-        const bool same = k.valid && k.type == b.type && k.slope == b.slope && k.cols == cols && k.freq == b.freq && k.q == b.q && k.g == g && k.sr == sr && k.hf == hf && (int) buf.size() == cols;
+        const double g = st == 0 ? b.tG : b.nG, rgKey = b.spec ? (st == 0 ? b.rngT : b.rngN) : 0.0; auto& k = curveKey[(size_t) bi][(size_t) st]; auto& buf = curveBuf[(size_t) bi][(size_t) st];
+        const bool same = k.valid && k.type == b.type && k.slope == b.slope && k.cols == cols && k.freq == b.freq && k.q == b.q && k.g == g && k.sr == sr && k.hf == hf && k.spec == b.spec && k.rng == rgKey && (int) buf.size() == cols;
         if (!same) {
             buf.resize((size_t) cols); for (int i = 0; i < cols; ++i) buf[(size_t) i] = (float) bandDbAt(b, colF[(size_t) i], st);
-            k = { true, b.type, b.slope, cols, b.freq, b.q, g, sr, hf };
+            k = { true, b.type, b.slope, cols, b.freq, b.q, g, sr, hf, b.spec, rgKey };
         }
         return buf;
     }
@@ -812,7 +786,9 @@ private:
                 for (int i = 0; i < cols; ++i) {
                     const float m = st_[(size_t) i];
                     arr[(size_t) i] += m;
-                    if (dyn) {
+                    if (dyn && b.spec) {
+                        lv[(size_t) i] += (float) ((gr > 0.0 ? 1.0 : -1.0) * (double) specCurve(bi, st, colF[(size_t) i]));
+                    } else if (dyn) {
                         const double f = colF[(size_t) i];
                         const double m2 = hasGain(b.type) ? eq::magDb(b.type, b.freq, b.q, std::clamp(g + gr, -30.0, 30.0), b.slope, f, hf, s) : eq::magDb(0, b.freq, b.q, std::clamp(gr, -30.0, 30.0), b.slope, f, hf, s);   // the live total never leaves +-30 dB (same limit as the DSP and the range triangles)
                         lv[(size_t) i] += (float) (m2 - (hasGain(b.type) ? (double) m : 0.0));
@@ -1053,7 +1029,7 @@ private:
         const auto& b = bv[(size_t) i]; if (!hasGain(b.type) || isCut(b.type)) return;
         const bool hf = hfAnalog(); const double srate = sr(); const auto p = P();
         const bool comb = combinedBV(b) && prefs().showT && prefs().showN;
-        const auto col = bandColour(i);
+        const auto col = b.spec ? pal().violet : bandColour(i);
         for (int s = 0; s < 2; ++s) {
             if (comb && s == 1) break;
             if ((s == 0 && !prefs().showT) || (s == 1 && !prefs().showN)) continue;
@@ -1063,7 +1039,7 @@ private:
             const double gt = std::clamp(g0 + rng, -30.0, 30.0);
             SPath path;
             forCols(cols, [&](int k) {
-                const double rc = eq::magDb(b.type, b.freq, b.q, gt, b.slope, colF[(size_t) k], hf, srate);
+                const double rc = b.spec ? (double) st[(size_t) k] + rng * specRegion(b, s, colF[(size_t) k]) : eq::magDb(b.type, b.freq, b.q, gt, b.slope, colF[(size_t) k], hf, srate);
                 pLine(path, p.getX() + (float) k * kStep, yOf(std::clamp((double) cur[(size_t) k] + (rc - (double) st[(size_t) k]), -curRange * 8.0, curRange * 8.0)));
             });
             if (!path.started) continue;
@@ -1085,7 +1061,7 @@ private:
             const juce::Colour col = (comb ? bandColour(i) : (s == 0 ? transColour(pl) : tonalColour(pl))).interpolatedWith(juce::Colours::white, 0.7f);
             const auto& st = bandCurve(i, s, b, hf, srate);
             std::vector<float> lv((size_t) cols);
-            for (int k = 0; k < cols; ++k) { const double f = colF[(size_t) k]; lv[(size_t) k] = (float) (gainT ? eq::magDb(b.type, b.freq, b.q, std::clamp(g0 + gr, -30.0, 30.0), b.slope, f, hf, srate) : eq::magDb(0, b.freq, b.q, std::clamp(gr, -30.0, 30.0), b.slope, f, hf, srate)); }
+            for (int k = 0; k < cols; ++k) { const double f = colF[(size_t) k]; if (b.spec) { lv[(size_t) k] = st[(size_t) k] + (float) ((gr > 0.0 ? 1.0 : -1.0) * (double) specCurve(i, s, f)); continue; } lv[(size_t) k] = (float) (gainT ? eq::magDb(b.type, b.freq, b.q, std::clamp(g0 + gr, -30.0, 30.0), b.slope, f, hf, srate) : eq::magDb(0, b.freq, b.q, std::clamp(gr, -30.0, 30.0), b.slope, f, hf, srate)); }
             auto Y = [&](double db) { return yOf(std::clamp(db, -curRange * 8.0, curRange * 8.0)); };
             const int stp = cols > 700 ? 2 : 1;
             for (int pass = 0; pass < 2; ++pass)
@@ -1111,11 +1087,11 @@ private:
             const bool on = s == 0 ? b.dTon : b.dNon; const double rng = s == 0 ? b.rngT : b.rngN, g0 = s == 0 ? b.tG : b.nG;
             if (std::abs(rng) < 0.05) continue;
             const float dimA = (on ? 1.0f : 0.45f) * alpha;
-            const juce::Colour col = comb ? bandColour(i) : (s == 0 ? transColour(pl) : tonalColour(pl));
+            const juce::Colour col = b.spec ? pl.violet : (comb ? bandColour(i) : (s == 0 ? transColour(pl) : tonalColour(pl)));
             const auto& st = bandCurve(i, s, b, hf, srate);
             const double gt = std::clamp(g0 + rng, -30.0, 30.0);
             std::vector<float> rc((size_t) cols);
-            for (int k = 0; k < cols; ++k) rc[(size_t) k] = (float) eq::magDb(b.type, b.freq, b.q, gt, b.slope, colF[(size_t) k], hf, srate);
+            for (int k = 0; k < cols; ++k) rc[(size_t) k] = b.spec ? st[(size_t) k] + (float) (rng * specRegion(b, s, colF[(size_t) k])) : (float) eq::magDb(b.type, b.freq, b.q, gt, b.slope, colF[(size_t) k], hf, srate);
             SPath rib, edge, base; float bestD = 0.0f, yS = 0.0f, yR = 0.0f;
             forCols(cols, [&](int k) {
                 const float x = p.getX() + (float) k * kStep, ys = Y(st[(size_t) k]), yr = Y(rc[(size_t) k]);

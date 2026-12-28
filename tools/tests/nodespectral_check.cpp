@@ -75,6 +75,24 @@ int main() {
       check(w96 > w12 && f96 < 0.2, "96 dB/oct: flatter top, steeper edge than 12 dB/oct", w96 - w12);
       (void) f12;
       check(NodeSpectral::regionWeight(1, 500, 1.0, 1, 12.0, 100.0) > 0.9 && NodeSpectral::regionWeight(1, 500, 1.0, 1, 12.0, 5000.0) < 0.1, "low shelf region: 1 below, 0 above", 0.0); }
+    // B4) static gain: a flat-topped boost inside the region, and the Range hangs from it (total = gain + range on what stands out)
+    { e.reset(); NodeSpectral::Params p; p.node[3] = node(0, 1000, 1.0f, 0, 0, 1, 0); p.node[3].gain = { { 0.0f, 6.0f } };
+      Sig s = makeSig(n, 0.2, 0.03, false, false, 0.0, 2); std::vector<double> y; auto o = run(e, s, p, false, nullptr, &y);
+      const size_t a = (size_t) (2.0 * sr), b = (size_t) (2.9 * sr);
+      const double d1k = goertzelDb(o, a, b, 1000, sr) - goertzelDb(y, a - NodeSpectral::kLatency, b - NodeSpectral::kLatency, 1000, sr);
+      const double d6k = goertzelDb(o, a, b, 6000, sr) - goertzelDb(y, a - NodeSpectral::kLatency, b - NodeSpectral::kLatency, 6000, sr);
+      check(d1k > 5.7 && d1k < 6.3, "static gain +6 (no Range): 1 kHz is raised by 6 dB", d1k);
+      check(std::abs(d6k) < 0.5, "static gain: outside the region nothing changes (dB)", d6k); }
+    { e.reset(); NodeSpectral::Params p; p.node[3] = node(0, 1000, 1.0f, 0, -6, 1, 0); p.node[3].gain = { { 0.0f, 6.0f } };
+      Sig s = makeSig(n, 0.2, 0.03, false, false, 0.0, 2); std::vector<double> y; auto o = run(e, s, p, false, nullptr, &y);
+      const size_t a = (size_t) (2.0 * sr), b = (size_t) (2.9 * sr);
+      const double d1k = goertzelDb(o, a, b, 1000, sr) - goertzelDb(y, a - NodeSpectral::kLatency, b - NodeSpectral::kLatency, 1000, sr);
+      check(std::abs(d1k) < 0.6, "gain +6 with Range -6: the resonance is brought back to 0 (dB)", d1k); }
+    { e.reset(); NodeSpectral::Params p; p.node[3] = node(0, 1000, 1.0f, 0, 0, 1, 0); p.node[3].gain = { { 0.0f, -6.0f } };
+      Sig s = makeSig(n, 0.2, 0.03, false, false, 0.0, 2); std::vector<double> y; auto o = run(e, s, p, false, nullptr, &y);
+      const size_t a = (size_t) (2.0 * sr), b = (size_t) (2.9 * sr);
+      const double d1k = goertzelDb(o, a, b, 1000, sr) - goertzelDb(y, a - NodeSpectral::kLatency, b - NodeSpectral::kLatency, 1000, sr);
+      check(d1k < -5.7 && d1k > -6.3, "static gain -6: 1 kHz is cut by 6 dB", d1k); }
     // C) the same resonance sits in the Transient stream, only the Tonal range is set: no cut
     { e.reset(); NodeSpectral::Params p; p.node[3] = node(0, 1000, 1.0f, 0, -9, 1, 0);
       Sig s = makeSig(n, 0.2, 0.03, true, false, 0.0, 3); std::vector<double> y; auto o = run(e, s, p, false, nullptr, &y);
