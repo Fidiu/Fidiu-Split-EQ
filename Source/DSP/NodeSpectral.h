@@ -25,11 +25,12 @@ namespace fidiu {
 class NodeSpectral {
 public:
     static constexpr int kN = 4096, kHop = 1024, kHalf = kN / 2, kLatency = kN, kAcc = 2 * kN, kYRing = 8192, kNodes = 24, kCurvePts = 128;
-    static constexpr double kMaxBoost = 12.0;
+    static constexpr double kMaxBoost = 30.0;
 
     struct Node {
         bool active = false;
         int type = 0;                                   // 0 Bell, 1 Low shelf, 2 High shelf
+        int slope = 1;                                  // slope index of the band (0..8 = 6, 12, 18, 24, 36, 48, 30, 72, 96 dB/oct): the shape of the region
         float freq = 1000.0f, q = 1.0f;
         std::array<float, 2> range{ { 0.0f, 0.0f } };   // dB for the Transient and the Tonal stream: negative = spectral compression (cut), positive = spectral expansion (boost, limited to kMaxBoost); 0 = off
         float detail = 0.55f;                           // 0..1: broad and gentle ... narrow and selective
@@ -42,14 +43,25 @@ public:
     };
     struct Params { std::array<Node, kNodes> node{}; };
 
-    // The allowed region of a node (0..1) at frequency f. The plot draws the very same shape.
-    static double regionWeight(int type, double f0, double q, double f) noexcept {
-        const double x = std::log2(std::max(1.0, f) / std::max(1.0, f0));
-        const double qq = std::clamp(q, 0.1, 40.0);
-        if (type == 0) { const double bw = std::max(0.03, 0.64 / qq); const double t = x / bw; return std::exp(-t * t); }
-        const double s = 0.4 / std::clamp(qq, 0.25, 4.0);
-        const double e = std::exp(std::clamp(x / s, -40.0, 40.0));
-        return type == 1 ? 1.0 / (1.0 + e) : e / (1.0 + e);
+    // The allowed region of a node (0..1) at frequency f. Its base is the real 12 dB/oct shape of the node (a Bell / shelf whose gain is the depth, divided by the depth); the slope
+    // then reshapes the edges like the reference does: 12 dB/oct = that plain bell, higher = a flatter bottom and steeper sides (96 dB/oct is nearly a box), 6 = pointed.
+    // With d = distance to the half-depth points, w = 1 / (1 + d^p), p = slope / 6 (so p = 2 gives back the plain bell exactly). The plot draws the very same shape.
+    static double regionWeight(int type, double f0, double q, int slope, double depthDb, double f) noexcept {
+        static const int bSt1 = 1, sSt1 = 1; static const double bQs1 = 1.0, sSc1 = 1.0;
+        static const double slopeDb[9] = { 6, 12, 18, 24, 36, 48, 30, 72, 96 };
+        const double G = std::clamp(std::abs(depthDb), 3.0, 30.0), x = std::max(1.0, f) / std::max(1.0, f0), qq = std::clamp(q, 0.1, 40.0);
+        double db = 0.0;
+        if (type == 0) {
+            const double qe = std::clamp(qq * bQs1, 0.03, 40.0), A = std::pow(10.0, G / (40.0 * bSt1));
+            db = bSt1 * 20.0 * std::log10(std::hypot(1.0 - x * x, x * A / qe) / std::hypot(1.0 - x * x, x / (A * qe)));
+        } else {
+            const double qe = std::clamp(qq * sSc1, 0.03, 40.0), A = std::pow(10.0, G / (40.0 * sSt1)), r = std::sqrt(A) / qe;
+            db = type == 1 ? sSt1 * 20.0 * std::log10(A * std::hypot(A - x * x, r * x) / std::hypot(1.0 - A * x * x, r * x))
+                           : sSt1 * 20.0 * std::log10(A * std::hypot(1.0 - A * x * x, r * x) / std::hypot(A - x * x, r * x));
+        }
+        const double w1 = std::clamp(db / G, 1.0e-9, 1.0);
+        const double d = std::sqrt((1.0 - w1) / w1), p = slopeDb[std::clamp(slope, 0, 8)] / 6.0;
+        return 1.0 / (1.0 + std::pow(d, p));
     }
 
     // message thread
@@ -71,8 +83,8 @@ public:
         for (auto& v : gM) v.assign((size_t) kHalf + 1, 1.0);
         for (auto& v : gS) v.assign((size_t) kHalf + 1, 1.0);
         for (auto& n : state) for (auto& v : n) v.assign((size_t) kHalf + 1, 0.0);
-        for (auto& v : regionW) v.assign((size_t) kHalf + 1, 0.0f);
-        regionKey.fill({ { -1.0, -1.0, -1.0 } });
+        for (auto& r : regionW) for (auto& v : r) v.assign((size_t) kHalf + 1, 0.0f);
+        for (auto& r : regionKey) for (auto& k : r) k = { { -1.0, -1.0, -1.0, -1.0, -1.0 } };
         lowness.resize((size_t) kHalf + 1);
         for (int k = 0; k <= kHalf; ++k) { const double f = std::max(1.0, (double) k * sr / (double) kN); lowness[(size_t) k] = (float) std::clamp(1.0 - std::log2(f / 100.0) / std::log2(40.0), 0.0, 1.0); }
         reset();
@@ -210,10 +222,12 @@ private:
             for (int k = 1; k <= kHalf; ++k) {
                 if (!gate) { redTmp[(size_t) k] = 0.0; continue; }
                 if (tAuto) {
-                    const double c = std::clamp((pA[(size_t) k] - pB[(size_t) k] - thr) / 6.0, 0.0, 1.0);
-                    redTmp[(size_t) k] = c * smooth01(-50.0, -20.0, pA[(size_t) k] - aMax);
+                    // graded like a compressor with a ratio: the more a peak stands out, the more it is treated (it does not jump to the full Range at 6 dB); a loud broad area adds a little
+                    const double c = std::clamp((pA[(size_t) k] - pB[(size_t) k] - thr) / 14.0, 0.0, 1.0);
+                    const double broad = 0.12 * smooth01(-30.0, -6.0, pB[(size_t) k] - aMax);
+                    redTmp[(size_t) k] = std::min(1.0, c + broad * (1.0 - c)) * smooth01(-50.0, -20.0, pA[(size_t) k] - aMax);
                 } else {
-                    redTmp[(size_t) k] = std::clamp((pA[(size_t) k] - kRefDb - tDb) / 6.0, 0.0, 1.0);
+                    redTmp[(size_t) k] = std::clamp((pA[(size_t) k] - kRefDb - tDb) / 14.0, 0.0, 1.0);
                 }
             }
         }
@@ -253,14 +267,6 @@ private:
         bool anyRed = false;
         for (int ni = 0; ni < kNodes; ++ni) {
             const Node& nd = par.node[(size_t) ni];
-            // the region of the node (cached while type / frequency / Q stay the same)
-            if (nd.active) {
-                const std::array<double, 3>& key = regionKey[(size_t) ni];
-                if (key[0] != (double) nd.type || key[1] != (double) nd.freq || key[2] != (double) nd.q) {
-                    regionKey[(size_t) ni] = { { (double) nd.type, (double) nd.freq, (double) nd.q } };
-                    for (int k = 0; k <= kHalf; ++k) regionW[(size_t) ni][(size_t) k] = (float) regionWeight(nd.type, nd.freq, nd.q, std::max(1.0, (double) k * sr / (double) kN));
-                }
-            }
             for (int s = 0; s < 2; ++s) {
                 auto& cur = state[(size_t) ni][(size_t) s];
                 const double rg = (double) nd.range[(size_t) s];
@@ -270,6 +276,14 @@ private:
                 const double sgn = lastSgn[(size_t) ni][(size_t) s];
                 if (depth <= 0.0 && !hot[(size_t) ni][(size_t) s]) { zeroCurve(ni, s); continue; }
                 if (depth > 0.0) {
+                    // the region of this stream (cached while type / frequency / Q / slope / depth stay the same)
+                    {
+                        auto& key = regionKey[(size_t) ni][(size_t) s]; auto& rw = regionW[(size_t) ni][(size_t) s];
+                        if (key[0] != (double) nd.type || key[1] != (double) nd.freq || key[2] != (double) nd.q || key[3] != (double) nd.slope || key[4] != depth) {
+                            key = { { (double) nd.type, (double) nd.freq, (double) nd.q, (double) nd.slope, depth } };
+                            for (int k = 0; k <= kHalf; ++k) rw[(size_t) k] = (float) regionWeight(nd.type, nd.freq, nd.q, nd.slope, depth, std::max(1.0, (double) k * sr / (double) kN));
+                        }
+                    }
                     const int ch = nd.stereo == 1 ? 1 : (nd.stereo == 2 ? 2 : 0);
                     const double d = std::clamp((double) nd.detail, 0.0, 1.0);
                     const bool ext = (nd.source == 2);
@@ -278,7 +292,7 @@ private:
                         const int set = (nd.source == 1) ? s : 2;
                         if (ext) amount(getMag(2, ch), &getMag(3, ch), amt, d, true, 0.0, boost);
                         else amount(getMag(set, ch), nullptr, amt, d, nd.threshAuto[(size_t) s], (double) nd.threshDb[(size_t) s]);
-                        for (int k = 0; k <= kHalf; ++k) target[(size_t) k] = depth * (double) regionW[(size_t) ni][(size_t) k] * amt[(size_t) k];
+                        for (int k = 0; k <= kHalf; ++k) target[(size_t) k] = depth * (double) regionW[(size_t) ni][(size_t) s][(size_t) k] * amt[(size_t) k];
                     }
                 } else std::fill(target.begin(), target.end(), 0.0);
                 // time smoothing: attack faster in the highs, release a little slower in the bass
@@ -350,7 +364,7 @@ private:
     std::array<std::vector<double>, 2> gM, gS;
     std::array<std::array<std::vector<double>, 2>, kNodes> state;
     std::array<std::array<bool, 2>, kNodes> hot{};
-    std::array<std::vector<float>, kNodes> regionW; std::array<std::array<double, 3>, kNodes> regionKey{};
+    std::array<std::array<std::vector<float>, 2>, kNodes> regionW; std::array<std::array<std::array<double, 5>, 2>, kNodes> regionKey{};
     std::vector<float> lowness; std::vector<int> rev;
     int w = 0, hopCount = 0, tmod = 0, wy = 0;
     std::array<std::atomic<float>, (size_t) kNodes * 2 * kCurvePts> curve{};

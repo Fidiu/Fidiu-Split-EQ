@@ -40,7 +40,6 @@ public:
             FGainKnob::Cfg c; c.colour = trans ? transColour(pal()) : tonalColour(pal());
             c.glyphFn = [this, trans] { return trans && combinedNow() ? juce::String() : juce::String::fromUTF8(trans ? FIDIU_GLYPH_T : FIDIU_GLYPH_N); };
             c.enabledFn = [this] { return hasGain(typeNow()); };
-            c.specFn = [this] { return specNow(); };
             c.dynOnFn = [this, trans] { auto& h = ps.b[(size_t) plot.sel]; return (trans ? h.dynT : h.dynN).on.getBool(); };
             c.selectedFn = [this, trans] { return combinedNow() ? trans : (dynCh == (trans ? 0 : 1)); };
             c.onSelect = [this, trans] { if (!combinedNow()) setStream(trans ? 0 : 1); };
@@ -51,10 +50,8 @@ public:
             c.onRangeChanged = [this, trans](float) { auto& h = ps.b[(size_t) plot.sel]; auto& D = trans ? h.dynT : h.dynN; if (!D.on.getBool()) D.on.commitBool(true); mirror(); };
             c.onCommit = commitFn; c.balloon = &balloon;
             c.grFn = [this, trans] { return (float) (trans ? proc.bandTransGrDb[(size_t) plot.sel].load() : proc.bandTonalGrDb[(size_t) plot.sel].load()); };
-            c.labelFn = [this, trans] { return combinedNow() ? juce::String(specNow() ? "RANGE" : "GAIN") : juce::String(trans ? "TRANS" : "TONAL"); };
-            c.gainTitleFn = [this, trans] {
-                if (specNow()) return combinedNow() ? tr("Range", "Range") : (trans ? tr("Transient Range", "Range Transient") : tr("Tonal Range", "Range Tonal"));
-                return combinedNow() ? tr("Gain", "Gain") : (trans ? tr("Transient Gain", "Gain Transient") : tr("Tonal Gain", "Gain Tonal")); };
+            c.labelFn = [this, trans] { return combinedNow() ? juce::String("GAIN") : juce::String(trans ? "TRANS" : "TONAL"); };
+            c.gainTitleFn = [this, trans] { return combinedNow() ? tr("Gain", "Gain") : (trans ? tr("Transient Gain", "Gain Transient") : tr("Tonal Gain", "Gain Tonal")); };
             auto k = std::make_unique<FGainKnob>(std::move(c)); addAndMakeVisible(*k); return k;
         };
         kT = mkG(true); kN = mkG(false);
@@ -122,7 +119,7 @@ public:
         power.setTooltip(tr("Turns this band on or off.", "Porne\310\231te sau opre\310\231te aceast\304\203 band\304\203."));
         shape.setTooltip(tr("Filter type of the band (Bell, Shelf, Cut, Notch, Band-pass...).", "Tipul de filtru al benzii (Bell, Shelf, Cut, Notch, Band-pass...)."));
         followBtn.setTooltip(tr("Pitch Follow: this band's centre frequency follows the detected note (harmonic, fine tuning and limits in the window). Click to open the window.", "Pitch Follow: frecven\310\233a central\304\203 a benzii urm\304\203re\310\231te nota detectat\304\203 (armonic\304\203, acordaj fin \310\231i limite \303\256n fereastr\304\203). Click ca s\304\203 deschizi fereastra."));
-        slopeBtn.setTooltip(tr("Slope of the filter in dB/octave (6 to 96), independent of Q. Steeper = a narrower, more surgical skirt.", "Panta filtrului \303\256n dB/octav\304\203 (6 p\303\242n\304\203 la 96), independent\304\203 de Q. Mai abrupt = poal\304\203 mai \303\256ngust\304\203, mai chirurgical\304\203."));
+        slopeBtn.setTooltip(tr("Slope of the filter in dB/octave (6 to 96), independent of Q. Steeper = a narrower, more surgical skirt. On a Spectral node it shapes the region: 12 = plain bell, 96 = nearly a box.", "Panta filtrului \303\256n dB/octav\304\203 (6 p\303\242n\304\203 la 96), independent\304\203 de Q. Mai abrupt = poal\304\203 mai \303\256ngust\304\203, mai chirurgical\304\203. La un nod Spectral modeleaz\304\203 regiunea: 12 = clopot obi\310\231nuit, 96 = aproape o cutie."));
         prev.setTooltip(tr("Previous band.", "Banda anterioar\304\203.")); next.setTooltip(tr("Next band.", "Banda urm\304\203toare."));
         dynBtn.setTooltip(tr("\302\273 / \302\253  Shows or hides the dynamics part (Threshold, Sidechain, Ratio, Attack, Release). Opens by itself when dynamics is switched on.", "\302\273 / \302\253  Arat\304\203 sau ascunde partea de dinamic\304\203 (Threshold, Sidechain, Ratio, Attack, Release). Se deschide singur c\303\242nd porne\310\231ti dinamica."));
         stereoBtn.setTooltip(tr("Stereo placement of this band: Stereo, L, R, Mid, Side, Pan / Width, separate or linked for T and N.", "Plasarea stereo a benzii: Stereo, L, R, Mid, Side, Pan / Width, separat sau legat pentru T \310\231i N."));
@@ -134,7 +131,7 @@ public:
         scopeSeg.setIcons({ seg_icons::broadband, seg_icons::inBand, seg_icons::spectral });
         scopeSeg.setItemTips({ [] { return tr("Broadband: the detector listens to the whole spectrum", "Broadband: detectorul ascult\304\203 tot spectrul"); },
                                [] { return tr("In-Band: the detector listens only to this band's frequency range", "In-Band: detectorul ascult\304\203 doar domeniul de frecven\310\233\304\203 al acestei benzi"); },
-                               [] { return tr("Spectral: the node cuts per frequency, live, inside its own region (Freq + Q); the gains become the Ranges", "Spectral: nodul taie pe frecven\310\233e, live, \303\256n regiunea lui (Freq + Q); gain-urile devin Range-uri"); } });
+                               [] { return tr("Spectral: like Make Dynamic, but per frequency: the gain stays static and the ring is a Range that compresses (-) or expands (+) only what stands out, inside the node region (Freq + Q + Slope)", "Spectral: ca Make Dynamic, dar pe frecven\310\233e: gain-ul r\304\203m\303\242ne static, iar inelul e un Range care comprim\304\203 (-) sau expandeaz\304\203 (+) doar ce iese \303\256n eviden\310\233\304\203, \303\256n regiunea nodului (Freq + Q + Slope)"); } });
         sourceSeg.setIcons({ seg_icons::wave,
             [this](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { if (combinedNow()) seg_icons::splitBoth(g, r, c); else if (dynStream() == 0) seg_icons::splitT(g, r, c); else seg_icons::splitN(g, r, c); },
             seg_icons::external });
@@ -372,14 +369,14 @@ private:
         if (!already) { h.soloT.commitBool(wantT); h.soloN.commitBool(wantN); } else if (multi) { h.soloT.commitBool(false); h.soloN.commitBool(false); }
     }
 
-    // Spectral on: the gains become Ranges (negative = compression, positive = expansion up to +12 dB; a visible -3 dB when both are flat) and the type must be one with a region (Bell, shelves); off: the detector scope i (0 / 1)
+    // Spectral on: like Make Dynamic, per frequency. The gain stays the static gain of the node; the Dynamic Range (the ring) is the spectral Range (negative compresses, positive expands,
+    // up to +-30 dB): a visible -3 dB when it was flat. Off: back to the broadband dynamics with that same Range, detector scope i (0 / 1).
     void setSpectralMode(bool on, int scope) {
         auto& h = ps.b[(size_t) plot.sel];
         if (on) {
             if (h.type.getInt() > 2) setBandType(h, 0);
-            float t = std::min(h.tGain.get(), (float) fidiu::NodeSpectral::kMaxBoost), n = std::min(h.nGain.get(), (float) fidiu::NodeSpectral::kMaxBoost);
-            if (std::abs(t) < 0.05f && std::abs(n) < 0.05f) { t = -3.0f; n = -3.0f; }
-            h.tGain.commit(t); h.nGain.commit(n); h.specOn.commitBool(true); h.on.commitBool(true);
+            if (std::abs(h.dynT.range.get()) < 0.05f && std::abs(h.dynN.range.get()) < 0.05f) { h.dynT.range.commit(-3.0f); h.dynN.range.commit(-3.0f); }
+            h.dynT.on.commitBool(true); h.dynN.on.commitBool(true); h.specOn.commitBool(true); h.on.commitBool(true);
         } else { h.specOn.commitBool(false); h.scScope.commit((float) juce::jlimit(0, 1, scope)); }
         rebind(); layoutNow(); if (hooks.commit) hooks.commit(); repaint(); if (onLayoutChange) onLayoutChange();
     }
@@ -398,7 +395,7 @@ private:
     void showSlopeMenu() {
         juce::PopupMenu m; const int cur = ps.b[(size_t) plot.sel].slope.getInt();
         juce::Component::SafePointer<BandPanel> sp(this);
-        for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; m.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [sp, t] { if (sp == nullptr) return; for (int i = 0; i < kNumBands; ++i) if (sp->plot.isMulti(i) && (sp->ps.b[(size_t) i].type.getInt() == 3 || sp->ps.b[(size_t) i].type.getInt() == 4)) sp->ps.b[(size_t) i].slope.commit((float) t); if (sp->hooks.commit) sp->hooks.commit(); }); }
+        for (int r = 0; r < eq::kNumSlopes; ++r) { const int t = eq::kSlopeOrder[r]; m.addItem(juce::String(eq::kSlopeDb[t]) + " dB/oct", true, cur == t, [sp, t] { if (sp == nullptr) return; for (int i = 0; i < kNumBands; ++i) if (sp->plot.isMulti(i)) sp->ps.b[(size_t) i].slope.commit((float) t); if (sp->hooks.commit) sp->hooks.commit(); }); }
         fidiu::ui::showMenuIn(m, juce::PopupMenu::Options().withTargetComponent(&slopeBtn));
     }
 

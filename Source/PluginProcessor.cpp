@@ -1306,9 +1306,11 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         s.tonalPan = stereoLinked ? s.pan : static_cast<double>(loadParam(cb.nPan, 0.0f));
         s.tonalWidth = stereoLinked ? s.width : static_cast<double>(loadParam(cb.nWidth, 100.0f));
 
-        // Spectral node (V3): the band does not filter any more; its Transient / Tonal gains (<= 0) are the Ranges of the spectral engine and its dynamics are not used
+        // Spectral node (V3): like Make Dynamic, but per frequency. The band keeps its static gain (a normal filter); the Dynamic Range (the ring) is the Range of the spectral
+        // engine, relative to that gain: negative compresses what stands out, positive expands it. The broadband dynamics of the band are not used.
         const bool specBand = loadParam(cb.specOn, 0.0f) > 0.5f && s.type <= fidiu::FilterType::HighShelf;
-        const double specRangeT = std::clamp(static_cast<double>(loadParam(cb.tGain, 0.0f)), -30.0, 12.0), specRangeN = std::clamp(static_cast<double>(loadParam(cb.nGain, 0.0f)), -30.0, 12.0);
+        auto specCap = [](double range, double staticGain) { return range > 0.0 ? std::min(range, std::max(0.0, 30.0 - std::max(0.0, staticGain))) : std::max(range, -30.0); };
+        const double specRangeT = specCap(static_cast<double>(loadParam(cb.dynRange, -6.0f)), s.transientGainDb), specRangeN = specCap(static_cast<double>(loadParam(cb.dynTonalRange, -6.0f)), s.tonalGainDb);
 
         // Independent Transient Dynamics channel
         fidiu::BandDynParams transDyn;
@@ -1352,7 +1354,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
             auto& nn = nsParams.node[i];
             nn.active = specBand && s.enabled && (std::abs(specRangeT) > 0.05 || std::abs(specRangeN) > 0.05);
             if (specBand) {
-                nn.type = static_cast<int>(s.type); nn.freq = static_cast<float>(s.freqHz); nn.q = loadParam(cb.q, 1.0f);
+                nn.type = static_cast<int>(s.type); nn.freq = static_cast<float>(s.freqHz); nn.q = loadParam(cb.q, 1.0f); nn.slope = juce::jlimit(0, 8, s.slopeIndex);
                 nn.range = { { static_cast<float>(specRangeT), static_cast<float>(specRangeN) } };
                 nn.detail = loadParam(cb.specDetail, 55.0f) * 0.01f;
                 nn.source = juce::jlimit(0, 2, static_cast<int>(loadParam(cb.scSource, 1.0f)));
@@ -1362,7 +1364,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
                 nn.attAuto = { { tAttAuto, nAttAuto } }; nn.relAuto = { { tRelAuto, nRelAuto } };
                 nn.attackMs = { { loadParam(cb.dynAttack, 12.0f), loadParam(cb.dynTonalAttack, 22.0f) } };
                 nn.releaseMs = { { loadParam(cb.dynRelease, 110.0f), loadParam(cb.dynTonalRelease, 180.0f) } };
-                s.transientGainDb = 0.0; s.tonalGainDb = 0.0; transDyn.enabled = false; tonalDyn.enabled = false;
+                transDyn.enabled = false; tonalDyn.enabled = false;
             }
         }
         s.dynEnabled = transDyn.enabled || tonalDyn.enabled;
