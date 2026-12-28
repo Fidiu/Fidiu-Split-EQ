@@ -2,11 +2,14 @@ name: Build Fidiu Split EQ V2.2.1 (VST3 + Windows Installer)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, v3 ]
     tags: [ 'v*' ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, v3 ]
   workflow_dispatch:
+
+permissions:
+  contents: read   # least privilege for every job; the release job below raises it for itself only
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
