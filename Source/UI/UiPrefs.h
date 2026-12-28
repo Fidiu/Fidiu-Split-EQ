@@ -8,7 +8,6 @@ namespace fidiu::ui {
 struct UiPrefs {
     bool ro = false;            // Romanian UI
     bool gpu = false;           // OpenGL hardware rendering (opt-in: CPU rendering is the safe default next to other plugins' GL contexts)
-    bool gpuAutoOff = false;    // the GPU was switched off by the plug-in itself after a problem; stays off until the user turns it on again in Analyzer > Render
     bool anPre = true, anPost = true, anSC = false;
     bool grabOn = true;         // Spectrum Grab enabled
     bool showT = true, showN = true;
@@ -30,7 +29,7 @@ struct UiPrefs {
     void load() {
         std::unique_ptr<juce::XmlElement> x(juce::XmlDocument::parse(file()));
         if (!x || !x->hasTagName("FidiuUi")) return;
-        ro = x->getBoolAttribute("ro", ro);       gpu = x->getBoolAttribute("gpu", gpu); gpuAutoOff = x->getBoolAttribute("gpuAutoOff", gpuAutoOff);
+        ro = x->getBoolAttribute("ro", ro);       gpu = x->getBoolAttribute("gpu", gpu);
         anPre = x->getBoolAttribute("anPre", anPre); anPost = x->getBoolAttribute("anPost", anPost); anSC = x->getBoolAttribute("anSC", anSC);
         grabOn = x->getBoolAttribute("grab", grabOn); anPeak = x->getBoolAttribute("peak", anPeak); piano = x->getBoolAttribute("piano", piano); reducedAnim = x->getBoolAttribute("reducedAnim", reducedAnim);
         tilt = (float) juce::jlimit(0.0, 9.0, x->getDoubleAttribute("tilt", tilt));
@@ -39,33 +38,24 @@ struct UiPrefs {
     }
     void save() const {
         juce::XmlElement x("FidiuUi");
-        x.setAttribute("ro", ro); x.setAttribute("gpu", gpu); x.setAttribute("gpuAutoOff", gpuAutoOff); x.setAttribute("anPre", anPre); x.setAttribute("anPost", anPost);
+        x.setAttribute("ro", ro); x.setAttribute("gpu", gpu); x.setAttribute("anPre", anPre); x.setAttribute("anPost", anPost);
         x.setAttribute("anSC", anSC); x.setAttribute("grab", grabOn); x.setAttribute("peak", anPeak); x.setAttribute("piano", piano); x.setAttribute("reducedAnim", reducedAnim);
         x.setAttribute("tilt", (double) tilt); x.setAttribute("range", rangeMode); x.setAttribute("autoRange", autoRange); x.setAttribute("uiScalePct", uiScalePct);
         x.writeTo(file());
     }
 };
 
-// OpenGL crash sentinel. A small marker file is written right before an OpenGL context is attached to the editor and is removed
-// once the renderer has produced healthy frames for a few seconds. While it exists, it is refreshed every ~2 s (heartbeat) with
-// the id of this host process and the time. If the host dies in between (driver / DPI / window-hierarchy problems), the heartbeat
-// stops: at the next start a marker from ANOTHER process whose last heartbeat is older than 6 s means the previous session crashed,
-// and GPU drawing is switched off for good (until the user turns it on again). A marker of this same process, or one that is still
-// beating (another live host), is ignored. There is no fixed waiting time any more, so a quick restart after a crash is caught too.
+// OpenGL crash sentinel. A small marker file is written right before an OpenGL context is attached to the editor and removed
+// once the renderer has produced healthy frames for a few seconds. If the host dies in between (driver / DPI / window-hierarchy
+// problems), the marker is still there at the next start and GPU drawing is switched off automatically (CPU fallback), so one bad
+// session can never turn into a crash loop. A marker younger than 20 s is ignored (another live instance may be initialising).
 struct GlGuard {
     static juce::File file() { return UiPrefs::file().getSiblingFile("gl_init.guard"); }
-    static juce::int64 sessionId() { static const juce::int64 id = juce::Random::getSystemRandom().nextInt64(); return id; }
-    static void beat() { const auto f = file(); f.replaceWithText(juce::String(sessionId()) + "\n" + juce::String(juce::Time::currentTimeMillis())); }
     static bool crashedLastTime() {
         const auto f = file(); if (!f.existsAsFile()) return false;
-        const auto lines = juce::StringArray::fromLines(f.loadFileAsString());
-        if (lines.size() >= 2) {
-            if (lines[0].getLargeIntValue() == sessionId()) return false;
-            return (juce::Time::currentTimeMillis() - lines[1].getLargeIntValue()) > 6000;
-        }
         return (juce::Time::getCurrentTime() - f.getLastModificationTime()).inSeconds() > 20.0;
     }
-    static void arm() { beat(); }
+    static void arm() { const auto f = file(); if (!f.existsAsFile()) f.replaceWithText("armed"); }
     static void disarm() { const auto f = file(); if (f.existsAsFile()) f.deleteFile(); }
 };
 

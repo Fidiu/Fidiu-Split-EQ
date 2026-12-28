@@ -95,7 +95,7 @@ void FidiuSplitEQAudioProcessorEditor::updateGl() {
     static bool sentinelChecked = false;
     if (!sentinelChecked) {
         sentinelChecked = true;
-        if (prefs().gpu && GlGuard::crashedLastTime()) { prefs().gpu = false; prefs().gpuAutoOff = true; prefs().save(); GlGuard::disarm(); toast(tr("GPU rendering was switched off after a previous crash - Analyzer > Render to retry", "Randarea GPU a fost oprit\304\203 dup\304\203 un crash anterior - Analizor > Randare ca s\304\203 re\303\256ncerci")); }
+        if (prefs().gpu && GlGuard::crashedLastTime()) { prefs().gpu = false; prefs().save(); GlGuard::disarm(); toast(tr("GPU rendering was switched off after a previous crash - Analyzer > Render to retry", "Randarea GPU a fost oprit\304\203 dup\304\203 un crash anterior - Analizor > Randare ca s\304\203 re\303\256ncerci")); }
     }
     const bool wasWanted = glWanted;
     glWanted = prefs().gpu;
@@ -161,15 +161,8 @@ void FidiuSplitEQAudioProcessorEditor::serviceGl(double now) {
     if (glWanted && !glGaveUp && !glSuspended && !glContext.isAttached() && now - showSince > 450.0 && now > resizeUntilMs.load(std::memory_order_relaxed)) attachGl();
     if (glContext.isAttached() && glWanted) {
         const double last = gl->lastFrameMs.load();
-        if (last <= 0.0) { static double lastBeatEarly = 0.0; if (now - lastBeatEarly > 1000.0) { lastBeatEarly = now; GlGuard::beat(); } }
-        if (gl->failed.load() || (last <= 0.0 && now - glAttachedAt > 2500.0)) {
-            glGaveUp = true; detachGl(); gl->failed.store(true);
-            // first sign of trouble: the GPU stays off for good until the user turns it on again in Analyzer > Render
-            prefs().gpu = false; prefs().gpuAutoOff = true; prefs().save(); updateGl();
-            toast(tr("GPU rendering was switched off after a problem - Analyzer > Render to retry", "Randarea GPU a fost oprit\304\203 dup\304\203 o problem\304\203 - Analizor > Randare ca s\304\203 re\303\256ncerci"));
-            return;
-        }
-        else if (last > 0.0) { if (glFirstFrameAt <= 0.0) glFirstFrameAt = now; if (!glFrameReady && now - glFirstFrameAt >= 50.0) { glFrameReady = true; repaint(); } if (glHealthySince <= 0.0) glHealthySince = now; if (now - glHealthySince > 8000.0) GlGuard::disarm(); else { static double lastBeatMs = 0.0; if (now - lastBeatMs > 2000.0) { lastBeatMs = now; GlGuard::beat(); } } }
+        if (gl->failed.load() || (last <= 0.0 && now - glAttachedAt > 2500.0)) { glGaveUp = true; detachGl(); gl->failed.store(true); }
+        else if (last > 0.0) { if (glFirstFrameAt <= 0.0) glFirstFrameAt = now; if (!glFrameReady && now - glFirstFrameAt >= 50.0) { glFrameReady = true; repaint(); } if (glHealthySince <= 0.0) glHealthySince = now; if (now - glHealthySince > 6000.0) GlGuard::disarm(); }
     }
     glAttached = glContext.isAttached();
 }
@@ -667,7 +660,7 @@ void FidiuSplitEQAudioProcessorEditor::paintRoot(juce::Graphics& g) {
     g.setColour(p.text); g.setFont(uiBold(16.0f)); g.drawText("Split EQ", 56, 9, 110, 20, juce::Justification::centredLeft);
     g.setColour(p.text3); g.setFont(uiSemi(9.5f)); g.drawText("by Fidiu Audio", 56, 28, 110, 14, juce::Justification::centredLeft);
     // coral dot on the Analyzer button: the GPU is wanted but not running (details in Analyzer > Render)
-    if (plot && ((prefs().gpu && ! plot->glActive.load() && (glGaveUp || gl->failed.load())) || prefs().gpuAutoOff)) { g.setColour(p.coral); g.fillEllipse((float) bbAn.getRight() - 9.0f, (float) bbAn.getY() + 3.0f, 6.0f, 6.0f); }
+    if (plot && prefs().gpu && ! plot->glActive.load() && (glGaveUp || gl->failed.load())) { g.setColour(p.coral); g.fillEllipse((float) bbAn.getRight() - 9.0f, (float) bbAn.getY() + 3.0f, 6.0f, 6.0f); }
     // bottom bar: frequency / dB under the mouse (reference style), between "All bands" and the instance name
     if (plot && ! hoverTxt.isEmpty()) { const int x0 = bbBands.getRight() + 12, x1 = bbInst.getX() - 12; if (x1 > x0 + 80) { g.setColour(p.text); g.setFont(mono(11.5f)); g.drawText(hoverTxt, x0, bbBands.getY(), x1 - x0, 30, juce::Justification::centredLeft); } }
     // A/B highlight handled by the buttons; hint line over the plot
@@ -798,8 +791,8 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
     switch (kind) {
         case 0: { auto s = std::make_unique<SourcePop>(c); w = SourcePop::kW; h = SourcePop::kH; s->refresh(); p = std::move(s); break; }
         case 1: { AnalyzerPop::Hooks hk;
-            hk.setGpu = [this](bool on) { prefs().gpu = on; if (on) prefs().gpuAutoOff = false; prefs().save(); updateGl(); toast(on ? tr("GPU (OpenGL) on - it switches itself off for good at the first sign of trouble", "GPU (OpenGL) pornit - se opre\310\231te singur definitiv la primul semn de probleme") : tr("Rendering: CPU", "Randare: CPU")); };
-            hk.renderState = [this]() -> int { if (plot && plot->glActive.load()) return 1; return ((prefs().gpu && (glGaveUp || gl->failed.load())) || (! prefs().gpu && prefs().gpuAutoOff)) ? 2 : 0; };
+            hk.setGpu = [this](bool on) { prefs().gpu = on; prefs().save(); updateGl(); toast(on ? tr("Rendering: GPU (OpenGL)", "Randare: GPU (OpenGL)") : tr("Rendering: CPU", "Randare: CPU")); };
+            hk.renderState = [this]() -> int { if (plot && plot->glActive.load()) return 1; return (prefs().gpu && (glGaveUp || gl->failed.load())) ? 2 : 0; };
             hk.openInstances = [this] { if (! instOverlay) toggleInstOverlay(); };
             auto a = std::make_unique<AnalyzerPop>(c, [this] { repaint(); }, [this](bool f) { prefs().freeze = f; analyzer.setFrozen(f); }, std::move(hk)); w = AnalyzerPop::kW; h = AnalyzerPop::kH; a->refresh(); p = std::move(a); break; }
         case 2: { auto g = std::make_unique<GlobalDynPop>(c); w = GlobalDynPop::kW; h = GlobalDynPop::kH; g->refresh(); p = std::move(g); break; }

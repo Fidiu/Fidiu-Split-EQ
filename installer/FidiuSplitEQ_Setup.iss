@@ -1,9 +1,9 @@
-; Fidiu Split EQ V3.0.0 — Windows x64 VST3 Installer (Inno Setup 6)
+; Fidiu Split EQ V2.2.1 — Windows x64 VST3 Installer (Inno Setup 6)
 ; Automatically installs "Fidiu Split EQ.vst3" into:
 ;   C:\Program Files\Common Files\VST3\Fidiu Split EQ.vst3
 
 #define MyAppName "Fidiu Split EQ"
-#define MyAppVersion "3.0.0"
+#define MyAppVersion "2.2.1"
 #define MyAppPublisher "Fidiu Audio"
 #define MyAppURL "https://fidiuaudio.com"
 #define Vst3SourceDir "..\build\FidiuSplitEQ_artefacts\Release\VST3\Fidiu Split EQ.vst3"
@@ -26,7 +26,7 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 OutputDir=..\build\Installer
-OutputBaseFilename=Fidiu-Split-EQ-V3.0.0-Windows-Setup
+OutputBaseFilename=Fidiu-Split-EQ-V2.2.1-Windows-Setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -37,8 +37,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "romanian"; MessagesFile: "compiler:Default.isl,Languages\Romanian.isl"
 
 [CustomMessages]
-english.Vst3Component=Fidiu Split EQ V3.0.0 (64-bit VST3 Plugin -> Common Files\VST3)
-romanian.Vst3Component=Fidiu Split EQ V3.0.0 (Plugin VST3 pe 64-bit -> Common Files\VST3)
+english.Vst3Component=Fidiu Split EQ V2.2.1 (64-bit VST3 Plugin -> Common Files\VST3)
+romanian.Vst3Component=Fidiu Split EQ V2.2.1 (Plugin VST3 pe 64-bit -> Common Files\VST3)
 
 [Types]
 Name: "full"; Description: "Full Installation"
