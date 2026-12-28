@@ -39,6 +39,9 @@ struct BandSpec {
     bool dynExpand = false;
     int scSource = 1;
     int scScope = 1;
+    // factory presets only (V3, Pitch Follow): 0 = off, 1..8 = follows the detected note at that harmonic; fine tuning in cents and the limits (Hz) the band never leaves
+    int follow = 0;
+    double followFine = 0.0, followLo = 30.0, followHi = 5000.0;
 };
 
 struct BandDynParams {

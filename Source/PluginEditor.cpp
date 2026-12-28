@@ -267,6 +267,7 @@ void FidiuSplitEQAudioProcessorEditor::build() {
 
     BandPanel::Hooks hk; hk.commit = [this] { commit(); };
     hk.toggleStereoPop = [this](juce::Component& a) { showPop(6, a); };
+    hk.togglePitchPop = [this](juce::Component& a) { showPop(10, a); };
     panel = std::make_unique<BandPanel>(proc, ps, *plot, hk); panelPtr = panel.get();
     panel->onLayoutChange = [this] { layoutPanel(); };
     host.panelScreenArea = [this] { return (panel && panel->isVisible() && !panelFx.isClosing()) ? panel->getScreenBounds().reduced(BandPanel::kPad, 0).withTrimmedTop(BandPanel::kShapeTop) : juce::Rectangle<int>(); };
@@ -716,7 +717,7 @@ void FidiuSplitEQAudioProcessorEditor::timerCallback() {
         }
         if (instOverlay) instOverlay->refresh(); { const auto pr = plot->plotRect(); meters->mapY = pr.getY(); meters->mapH = pr.getHeight(); }
         if (auto* s = dynamic_cast<SourcePop*>(pop.get())) s->refresh(); else if (auto* a = dynamic_cast<AnalyzerPop*>(pop.get())) a->refresh(); else if (auto* gd = dynamic_cast<GlobalDynPop*>(pop.get())) gd->refresh();
-        else if (auto* o = dynamic_cast<OutputPop*>(pop.get())) o->refresh(); else if (auto* ov = dynamic_cast<OverviewPop*>(pop.get())) ov->refresh(); else if (auto* st = dynamic_cast<StereoPop*>(pop.get())) st->refresh(); else if (auto* mk = dynamic_cast<MaskPop*>(pop.get())) mk->refresh();
+        else if (auto* o = dynamic_cast<OutputPop*>(pop.get())) o->refresh(); else if (auto* ov = dynamic_cast<OverviewPop*>(pop.get())) ov->refresh(); else if (auto* st = dynamic_cast<StereoPop*>(pop.get())) st->refresh(); else if (auto* mk = dynamic_cast<MaskPop*>(pop.get())) mk->refresh(); else if (auto* pf = dynamic_cast<PitchPop*>(pop.get())) pf->refresh();
     }
     if (toastUntil > 0 && juce::Time::getMillisecondCounterHiRes() > toastUntil) { toastUntil = 0; repaint(); }
     if (proc.uiTheme.load() != themeShown) { themeShown = proc.uiTheme.load(); }
@@ -797,6 +798,7 @@ void FidiuSplitEQAudioProcessorEditor::showPop(int kind, juce::Component& anchor
         case 9: { juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor> sp(this);
                   auto t = std::make_unique<ThemePop>(proc.uiTheme.load(), [sp](int i) { if (sp == nullptr) return; sp->proc.uiTheme.store(i); sp->proc.saveUserPreferences(); sp->rebuildLater(); });
                   w = ThemePop::kW; h = ThemePop::heightFor(); p = std::move(t); break; }
+        case 10: { auto pp = std::make_unique<PitchPop>(c); w = PitchPop::kW; h = PitchPop::kH; p = std::move(pp); break; }
         case 8: { auto mp = std::make_unique<MaskPop>(c, [this] { commit(); }); w = MaskPop::kW; h = mp->wantedHeight(); p = std::move(mp); break; }
         case 7: { auto pb = std::make_unique<PresetBrowser>(proc); pb->onPicked = [sp = juce::Component::SafePointer<FidiuSplitEQAudioProcessorEditor>(this)] { if (! sp) return; auto* e = sp.getComponent(); if (e->panelPtr) e->panelPtr->rebind(); e->closePop(); e->commit(); }; w = PresetBrowser::kW; h = PresetBrowser::kH; p = std::move(pb); break; }
         default: return;
