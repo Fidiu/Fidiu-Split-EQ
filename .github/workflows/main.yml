@@ -2,10 +2,10 @@ name: Build Fidiu Split EQ V2.2.1 (VST3 + Windows Installer)
 
 on:
   push:
-    branches: [ main, master, v3 ]
+    branches: [ main, master, V3 ]
     tags: [ 'v*' ]
   pull_request:
-    branches: [ main, master, v3 ]
+    branches: [ main, master, V3 ]
   workflow_dispatch:
 
 permissions:
