@@ -127,6 +127,38 @@ int main() {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         std::printf("  range %-5s: %.1f ms for 10 s of audio = %.2f %% of one core (window %.0f ms, hop %.1f ms) [%.0f]\n", PitchTracker::rangeName(rg), ms, ms / 100.0, pt.windowSeconds() * 1000.0, pt.hopSeconds() * 1000.0, acc * 0.0);
     }
+    // ---- 12. sub bass (Bass range, below 30 Hz): E0 20.6, G0 24.5, A0 27.5, B0 30.9, C#1 34.6, D1 36.7; pure sine, sine + strong 2nd harmonic, "2nd stronger than the fundamental"
+    std::printf("12. sub notes (20-37 Hz): steady error, octave errors, lock time from silence:\n");
+    {
+        struct Timbre { const char* name; std::vector<double> amps; };
+        const Timbre tims[3] = { { "pure sine", { 1.0 } }, { "sine + 2nd (0.8) + 3rd (0.4)", { 1.0, 0.8, 0.4 } }, { "2nd stronger than fundamental", { 0.6, 1.0, 0.5, 0.25 } } };
+        for (double fs : { 44100.0, 48000.0, 96000.0 }) {
+            for (const auto& tm : tims) {
+                for (double f : { 20.6, 24.5, 27.5, 30.9, 34.6, 36.7 }) {
+                    const double silence = 0.3, dur = 1.2; double ph = 0.0;
+                    const auto r = run(fs, 0, dur, [&](double t) { if (t < silence) return 0.0; ph += PI2 * f / fs; return 0.4 * harmonicTone(ph, tm.amps); });
+                    double worst = 0, lockMs = -1; int voiced = 0, tot = 0, octErr = 0;
+                    for (size_t i = 0; i < r.f0.size(); ++i) {
+                        const double t = (double) (i * 64) / fs; if (t < silence) continue;
+                        if (lockMs < 0 && r.f0[i] > 0 && std::abs(cents(r.f0[i], f)) < 30.0) lockMs = (t - silence) * 1000.0;
+                        if (t < silence + 0.45) continue;   // steady part
+                        ++tot; if (r.f0[i] > 0) { ++voiced; const double ce = cents(r.f0[i], f); worst = std::max(worst, std::abs(ce)); if (std::abs(std::abs(ce) - 1200.0) < 150.0) ++octErr; }
+                    }
+                    char b[220]; std::snprintf(b, sizeof b, "fs %.0f  %-30s %.1f Hz  voiced %d/%d  worst %.1f cents  octave errors %d  lock %.0f ms", fs, tm.name, f, voiced, tot, worst, octErr, lockMs);
+                    check(voiced > tot * 0.95 && worst < 25.0 && octErr == 0 && lockMs >= 0 && lockMs < 160.0, b);
+                }
+            }
+        }
+        // sub notes with note changes: A0 27.5 -> E0 20.6 -> B0 30.9 -> E1 41.2 (the last one is handled by the short window again)
+        const double notes[4] = { 27.5, 20.6, 30.9, 41.2 }; const double dur = 0.5; double ph = 0.0;
+        const auto r = run(48000.0, 0, 4 * dur, [&](double t) { const int k = std::min(3, (int) (t / dur)); ph += PI2 * notes[k] / 48000.0; return 0.4 * harmonicTone(ph, { 1.0, 0.8, 0.4 }); });
+        for (int k = 1; k < 4; ++k) {
+            double lockMs = -1; const double t0 = k * dur;
+            for (size_t i = 0; i < r.f0.size(); ++i) { const double t = (double) (i * 64) / 48000.0; if (t < t0) continue; if (r.f0[i] > 0 && std::abs(cents(r.f0[i], notes[k])) < 30.0) { lockMs = (t - t0) * 1000.0; break; } }
+            char b[160]; std::snprintf(b, sizeof b, "change %d (%.1f -> %.1f Hz): locked after %.1f ms", k, notes[k - 1], notes[k], lockMs);
+            check(lockMs >= 0 && lockMs < 200.0, b);
+        }
+    }
     std::printf("\n%s (%d failure%s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;
 }

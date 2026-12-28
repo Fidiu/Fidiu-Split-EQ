@@ -533,7 +533,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
             juce::ParameterID{ p + "harm", 1 }, n + "Follow Harmonic",
             juce::StringArray{ "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8" }, 0));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fine", 1 }, n + "Follow Fine", juce::NormalisableRange<float>(-100.0f, 100.0f, 1.0f), 0.0f));
-        params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fLo", 1 }, n + "Follow Lower Limit", juce::NormalisableRange<float>(20.0f, 10000.0f, 0.1f, 0.3f), 30.0f));
+        params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fLo", 1 }, n + "Follow Lower Limit", juce::NormalisableRange<float>(20.0f, 10000.0f, 0.1f, 0.3f), 20.0f));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fHi", 1 }, n + "Follow Upper Limit", juce::NormalisableRange<float>(20.0f, 10000.0f, 0.1f, 0.3f), 5000.0f));
     }
 

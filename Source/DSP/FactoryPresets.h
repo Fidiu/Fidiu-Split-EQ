@@ -65,7 +65,7 @@ inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
         // plus 808, Fix and Spoken Voice. Q below is the DISPLAYED Q (the knob); the loader converts it to the true Q (/ sqrt 2). Dynamics: streams 1 Transient, 2 Tonal, 3 both.
         struct BRow { FilterType type; double f, q, tg, ng; StereoMode st; double w; int slope; int dynStreams; bool expand; double thr, ratio, rng; int scSource, scScope;
                       double pan = 0.0; bool sepTonal = false; StereoMode tonalSt = StereoMode::Stereo; double tonalPan = 0.0, tonalW = 100.0;
-                      int follow = 0; double fine = 0.0, fLo = 30.0, fHi = 5000.0; };   // V2.2.1: Pan and a separate Tonal stereo setting (Widening presets); V3: Pitch Follow (follow 1..8 = harmonic, fine in cents, limits in Hz)
+                      int follow = 0; double fine = 0.0, fLo = 20.0, fHi = 5000.0; };   // V2.2.1: Pan and a separate Tonal stereo setting (Widening presets); V3: Pitch Follow (follow 1..8 = harmonic, fine in cents, limits in Hz)
         struct PRow { const char* name; const char* cat; int src; float sep, dec, sens; std::vector<BRow> bands; int pfRange = 0; };
         static const std::vector<PRow> rows = {
         { "EDM - Master - Transparent", "EDM", 0, 40.0f, 45.0f, 0.0f, {
