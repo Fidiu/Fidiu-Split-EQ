@@ -19,6 +19,7 @@ struct FactoryPresetEntry {
     bool globalTransOn;
     bool globalTonalOn;
     std::array<BandSpec, kNumBands> bands;
+    int pfRange = 0;   // Pitch Follow detector range (0 Bass, 1 Voice, 2 Lead): applied only when a band of the preset follows
 };
 
 // Bands 9..24: OFF + flat, logarithmically spread (a brace list with 8 entries leaves the rest zeroed, so fill them).
@@ -63,8 +64,9 @@ inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
         // ---- V2.1.0 library: every preset is authored (see docs/PRESETS-V2.1.0.md): per genre Master x3 + Mix Bus x3 + the instruments that matter in that genre,
         // plus 808, Fix and Spoken Voice. Q below is the DISPLAYED Q (the knob); the loader converts it to the true Q (/ sqrt 2). Dynamics: streams 1 Transient, 2 Tonal, 3 both.
         struct BRow { FilterType type; double f, q, tg, ng; StereoMode st; double w; int slope; int dynStreams; bool expand; double thr, ratio, rng; int scSource, scScope;
-                      double pan = 0.0; bool sepTonal = false; StereoMode tonalSt = StereoMode::Stereo; double tonalPan = 0.0, tonalW = 100.0; };   // V2.2.1: Pan and a separate Tonal stereo setting (Widening presets)
-        struct PRow { const char* name; const char* cat; int src; float sep, dec, sens; std::vector<BRow> bands; };
+                      double pan = 0.0; bool sepTonal = false; StereoMode tonalSt = StereoMode::Stereo; double tonalPan = 0.0, tonalW = 100.0;
+                      int follow = 0; double fine = 0.0, fLo = 30.0, fHi = 5000.0; };   // V2.2.1: Pan and a separate Tonal stereo setting (Widening presets); V3: Pitch Follow (follow 1..8 = harmonic, fine in cents, limits in Hz)
+        struct PRow { const char* name; const char* cat; int src; float sep, dec, sens; std::vector<BRow> bands; int pfRange = 0; };
         static const std::vector<PRow> rows = {
         { "EDM - Master - Transparent", "EDM", 0, 40.0f, 45.0f, 0.0f, {
             { FilterType::LowCut, 25, 1, 0, 0, StereoMode::Stereo, 100, 3, 0, false, 0, 0, 0, 1, 1 },
@@ -1545,8 +1547,10 @@ inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
                 bs.dynEnabled = br.dynStreams != 0; bs.dynStreams = br.dynStreams != 0 ? br.dynStreams : 3; bs.dynExpand = br.expand;
                 bs.thresholdDb = br.dynStreams != 0 ? br.thr : -18.0; bs.ratio = br.dynStreams != 0 ? br.ratio : 3.0; bs.rangeDb = br.dynStreams != 0 ? br.rng : 6.0;
                 bs.scSource = br.scSource; bs.scScope = br.scScope;
+                bs.follow = br.follow; bs.followFine = br.fine; bs.followLo = br.fLo; bs.followHi = br.fHi;
                 e.bands[i] = bs;
             }
+            e.pfRange = r.pfRange;
             list.push_back(std::move(e));
         };
         for (const auto& r : rows) addRow(r);
@@ -1831,6 +1835,33 @@ inline const std::vector<FactoryPresetEntry>& getFactoryPresets() {
             { FilterType::Bell, 13000, 0.6, 0, 0, StereoMode::PanWidth, 125, 1, 0, false, 0, 0, 0, 1, 1 } } },
             };
             for (const auto& r : widenRows) addRow(r);
+            // V3: Pitch Follow presets. Every band follows the detected note at its harmonic (x1..x8); the detector range comes with the preset. Authored by numbers, not yet judged by ear.
+            static const std::vector<PRow> pitchRows = {
+        { "Pitch Follow - Bass - Tame 2nd Harmonic", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 110, 4, -3, -3, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 2, 0, 60, 400 } }, 1 },
+        { "Pitch Follow - Bass - Fundamental Lift", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 55, 2.5, 2.5, 2.5, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 1, 0, 30, 150 } }, 1 },
+        { "Pitch Follow - Bass - Fundamental Up, 2nd Down", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 55, 2.5, 2, 2, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 1, 0, 30, 150 },
+            { FilterType::Bell, 110, 4, -3, -3, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 2, 0, 60, 300 } }, 1 },
+        { "Pitch Follow - 808 - Tight Fundamental", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 50, 3, 3, 3, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 1, 0, 30, 120 },
+            { FilterType::Bell, 150, 3, -2, -2, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 3, 0, 90, 360 } }, 1 },
+        { "Pitch Follow - Voice - Tame 2nd Harmonic", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 300, 5, -2.5, -2.5, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 2, 0, 160, 3000 } }, 2 },
+        { "Pitch Follow - Voice - Tame 3rd Harmonic", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 450, 5, -2.5, -2.5, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 3, 0, 240, 4000 } }, 2 },
+        { "Pitch Follow - Voice - Presence on 4th Harmonic", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 600, 2, 2, 2, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 4, 0, 320, 5000 } }, 2 },
+        { "Pitch Follow - Lead - Body on 2nd Harmonic", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 800, 2, 2, 2, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 2, 0, 400, 6000 } }, 3 },
+        { "Pitch Follow - Lead - Tame 3rd Harmonic", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 1200, 6, -4, -4, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 3, 0, 600, 8000 } }, 3 },
+        { "Pitch Follow - Pluck - Soften 2nd and 3rd", "Pitch Follow", 0, 45.0f, 45.0f, 0.0f, {
+            { FilterType::Bell, 600, 4, -3, -3, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 2, 0, 300, 5000 },
+            { FilterType::Bell, 900, 4, -2.5, -2.5, StereoMode::Stereo, 100, 1, 0, false, 0, 0, 0, 1, 1, 0, false, StereoMode::Stereo, 0, 100, 3, 0, 450, 7000 } }, 3 },
+            };
+            for (const auto& r : pitchRows) addRow(r);
         }
         return list;
     }();

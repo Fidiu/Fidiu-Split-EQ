@@ -122,10 +122,25 @@ public:
           const auto t = cx.proc.getLastAnalyzeSolution().valid ? tr("Save as preset \"Smart - ", "Salveaz\304\203 ca preset \"Smart - ") + pn + "\"" : tr("Save as preset", "Salveaz\304\203 ca preset");
           if (t != saveText) { saveText = t; saveBtn.setButtonText(t); } }
         const int pct = (int) std::round(cx.proc.analyzeStrengthPct.load()); if ((int) strength.getValue() != pct) strength.setValue(pct);
+        {   // an analysis has just finished: scroll to "Problems found" so that the result is in view (only when the window is shorter than its content)
+            const bool haveNow = !cap && cx.proc.getLastAnalyzeSolution().valid;
+            if (scrollInit && haveNow && !prevHave && maxScroll() > 0) setScroll(juce::jlimit(0, maxScroll(), kY0 + 320 - 12));
+            prevHave = haveNow; scrollInit = true;
+        }
         repaint();
     }
+    // The window is 800 px tall but the editor can be smaller: the whole content scrolls (mouse wheel anywhere that is not a knob / slider, or the slim bar on the right).
+    // Content is drawn in "content coordinates" under a translation; the child components are moved by the same offset in resized().
+    int scrollY = 0;
+    int maxScroll() const { return juce::jmax(0, kH - getHeight()); }
+    void setScroll(int y) { y = juce::jlimit(0, maxScroll(), y); if (y == scrollY) return; scrollY = y; resized(); repaint(); }
     void paint(juce::Graphics& g) override {
-        PopCard::paint(g); const auto& p = pal();
+        PopCard::paint(g);
+        {   juce::Graphics::ScopedSaveState ss(g); g.reduceClipRegion(getLocalBounds().reduced(1)); g.addTransform(juce::AffineTransform::translation(0.0f, (float) -scrollY)); paintContent(g); }
+        if (maxScroll() > 0) { const auto th = thumbRect(); g.setColour(pal().text3.withAlpha(sbDrag ? 0.95f : 0.55f)); g.fillRoundedRectangle(th, 2.0f); }
+    }
+    void paintContent(juce::Graphics& g) {
+        const auto& p = pal();
         auto Y = [](int n) { return kY0 + n; };
         drawSection(g, tr("Source Tuning", "Reglare surs\304\203"), { 14, 12, 200, 16 });
         drawSection(g, tr("Smart Analyze", "Smart Analyze"), { 14, Y(0), 200, 16 });
@@ -195,24 +210,57 @@ public:
         if (s2.isNotEmpty()) { g.setColour(p.amber); g.drawText(s2, juce::Rectangle<int>(14, Y(606), getWidth() - 28, 18), juce::Justification::centredLeft); }
     }
     void resized() override {
-        auto Y = [](int n) { return kY0 + n; };
-        srcBtn.setBounds(14, 42, getWidth() - 28, 28);
-        const int kw = (getWidth() - 28) / 3; kSep->setBounds(14, 80, kw, 74); kDec->setBounds(14 + kw, 80, kw, 74); kSens->setBounds(14 + 2 * kw, 80, kw, 74);
+        scrollY = juce::jlimit(0, maxScroll(), scrollY);
+        auto Y = [this](int n) { return kY0 + n - scrollY; };
+        const int oy = -scrollY;
+        srcBtn.setBounds(14, 42 + oy, getWidth() - 28, 28);
+        const int kw = (getWidth() - 28) / 3; kSep->setBounds(14, 80 + oy, kw, 74); kDec->setBounds(14 + kw, 80 + oy, kw, 74); kSens->setBounds(14 + 2 * kw, 80 + oy, kw, 74);
         analyze.setBounds(14, Y(28), 104, 28); profile.setBounds(128, Y(28), getWidth() - 142, 28);
         modeSeg.setBounds(14, Y(66), 170, 26); allBtn.setBounds(190, Y(66), 100, 26); learnBtn.setBounds(296, Y(66), getWidth() - 296 - 14, 26);
         styleSeg.setBounds(14, Y(518), 170, 26); strength.setBounds(252, Y(518), getWidth() - 252 - 58, 26);
         saveBtn.setBounds(14, Y(552), getWidth() - 28 - 80, 28); undoBtn.setBounds(getWidth() - 14 - 74, Y(552), 74, 28);
     }
+    // slim scroll bar (right margin of the card)
+    juce::Rectangle<float> trackRect() const { return { (float) getWidth() - 9.0f, 10.0f, 4.0f, (float) getHeight() - 20.0f }; }
+    juce::Rectangle<float> thumbRect() const {
+        const auto t = trackRect(); const float th = juce::jmax(24.0f, t.getHeight() * (float) getHeight() / (float) kH);
+        const float f = maxScroll() > 0 ? (float) scrollY / (float) maxScroll() : 0.0f;
+        return { t.getX(), t.getY() + (t.getHeight() - th) * f, t.getWidth(), th };
+    }
+    bool inScrollZone(juce::Point<int> pt) const { return maxScroll() > 0 && pt.x >= getWidth() - 14; }
+    void scrollFromThumbTop(float top) {
+        const auto t = trackRect(); const float th = thumbRect().getHeight(); const float range = juce::jmax(1.0f, t.getHeight() - th);
+        setScroll((int) std::lround(juce::jlimit(0.0f, 1.0f, (top - t.getY()) / range) * (float) maxScroll()));
+    }
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
+        if (maxScroll() > 0 && w.deltaY != 0.0f) {   // reached only from places that are not a knob / slider (those keep the wheel for their value)
+            int d = (int) std::lround(w.deltaY * 220.0f); if (d == 0) d = w.deltaY > 0.0f ? 1 : -1;
+            setScroll(scrollY - d);
+        }
+        juce::Component::mouseWheelMove(e, w);   // forwarded up: the editor pins a hover-preview window on any wheel action
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (sbDrag) { scrollFromThumbTop((float) e.y - sbGrabDy); return; }
+        PopCard::mouseDrag(e);
+    }
+    void mouseUp(const juce::MouseEvent& e) override { if (sbDrag) { sbDrag = false; repaint(); return; } PopCard::mouseUp(e); }
     void mouseDown(const juce::MouseEvent& e) override {
+        if (inScrollZone(e.getPosition())) {   // slim scroll bar: grab the thumb, or jump so that the thumb is centred on the click
+            const auto th = thumbRect();
+            if (e.position.y >= th.getY() && e.position.y <= th.getBottom()) sbGrabDy = e.position.y - th.getY();
+            else { sbGrabDy = th.getHeight() * 0.5f; scrollFromThumbTop(e.position.y - sbGrabDy); }
+            sbDrag = true; repaint(); return;
+        }
         const auto& sol = cx.proc.getLastAnalyzeSolution();
         if (!cx.proc.smartAnalyze.isCapturing() && sol.valid)
-            for (int i = 0; i < sol.correctionCount; ++i) if (toggleRect(i, sol.correctionCount).contains(e.getPosition())) {
+            for (int i = 0; i < sol.correctionCount; ++i) if (toggleRect(i, sol.correctionCount).contains(e.getPosition().translated(0, scrollY))) {
                 cx.proc.setAnalyzeCorrectionEnabled(i, !sol.corrections[(size_t) i].enabled); if (cx.commit) cx.commit(); repaint(); return; }
         PopCard::mouseDown(e);
     }
     int profIdx = 0; bool allTracks = false, learn = false, touchedAll = false;
 private:
     static constexpr int kY0 = 172;
+    bool sbDrag = false, scrollInit = false, prevHave = false; float sbGrabDy = 0.0f;
     juce::String saveText;
     Ctx cx; FButton srcBtn{ "", FButton::Flat }, analyze{ "Analyze", FButton::Flat }, profile{ "", FButton::Flat }, allBtn{ "", FButton::Flat }, learnBtn{ "", FButton::Flat }, undoBtn{ "", FButton::Mini }, saveBtn{ "", FButton::Flat };
     std::unique_ptr<FKnob> kSep, kDec, kSens; FSlider strength; FSeg modeSeg, styleSeg;

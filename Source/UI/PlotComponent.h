@@ -302,6 +302,7 @@ public:
         }
         g.setOpacity(1.0f);
         drawPreview(g);
+        drawPitchFollow(g);
         g.restoreState();
         drawPiano(g);
         g.setOpacity((bypass ? 0.35f : 1.0f) * (1.0f - 0.70f * grabA));
@@ -612,13 +613,53 @@ private:
         return m > 0 ? std::max(R[m - 1], need) : need;
     }
 
+    // -------------------- Pitch Follow overlay --------------------
+    static juce::String noteName(double hz) {
+        if (hz <= 0.0) return {};
+        static const char* nn[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const double m = 69.0 + 12.0 * std::log2(hz / 440.0); const int mi = (int) std::lround(m); const int cents = (int) std::lround((m - mi) * 100.0);
+        return juce::String(nn[((mi % 12) + 12) % 12]) + juce::String(mi / 12 - 1) + (cents == 0 ? juce::String() : (cents > 0 ? " +" : " ") + juce::String(cents));
+    }
+    // while a band follows: a thin violet line on the detected note, small ticks for its harmonics (the selected band's one is highlighted), the band's limits and a chip with note, Hz and confidence
+    void drawPitchFollow(juce::Graphics& g) {
+        const float f0 = proc.pitchF0.load(std::memory_order_relaxed); const auto p = P();
+        int nFol = 0; for (int i = 0; i < kNumBands; ++i) if (bv[(size_t) i].on && ps.b[(size_t) i].follow.getBool()) ++nFol;
+        if (nFol == 0) return;
+        const auto vio = pal().violet;
+        const bool selFol = sel >= 0 && sel < kNumBands && bv[(size_t) sel].on && ps.b[(size_t) sel].follow.getBool();
+        if (selFol) {   // limits of the selected band: the part outside [lower, upper] is shaded
+            const float xl = xOf(ps.b[(size_t) sel].fLo.get()), xh = xOf(ps.b[(size_t) sel].fHi.get());
+            g.setColour(vio.withAlpha(0.07f));
+            if (xl > p.getX()) g.fillRect(juce::Rectangle<float>(p.getX(), p.getY(), juce::jmin(xl, p.getRight()) - p.getX(), p.getHeight()));
+            if (xh < p.getRight()) g.fillRect(juce::Rectangle<float>(juce::jmax(xh, p.getX()), p.getY(), p.getRight() - juce::jmax(xh, p.getX()), p.getHeight()));
+            g.setColour(vio.withAlpha(0.45f)); const float yb = p.getBottom() - 3.0f;
+            g.drawLine(juce::jlimit(p.getX(), p.getRight(), xl), yb, juce::jlimit(p.getX(), p.getRight(), xh), yb, 1.5f);
+        }
+        if (f0 <= 0.0f) return;
+        const float x0 = xOf(f0);
+        if (x0 >= p.getX() && x0 <= p.getRight()) { g.setColour(vio.withAlpha(0.55f)); g.drawLine(x0, p.getY(), x0, p.getBottom(), 1.0f); }
+        const int selH = selFol ? 1 + juce::jlimit(0, 7, ps.b[(size_t) sel].harm.getInt()) : 0;
+        for (int k = 1; k <= 8; ++k) {
+            const float xk = xOf((double) f0 * k); if (xk < p.getX() || xk > p.getRight()) continue;
+            const bool on = (k == selH);
+            g.setColour(vio.withAlpha(on ? 0.95f : 0.35f)); g.drawLine(xk, p.getY(), xk, p.getY() + (on ? 16.0f : 8.0f), on ? 2.0f : 1.0f);
+            if (on || k == 1) { g.setFont(uiBold(9.0f)); g.drawText("x" + juce::String(k), juce::Rectangle<float>(xk - 12.0f, p.getY() + (on ? 16.0f : 8.0f), 24.0f, 11.0f), juce::Justification::centred, false); }
+        }
+        const juce::String t = noteName(f0) + "  " + juce::String(f0, f0 < 100.0f ? 1 : 0) + " Hz  " + juce::String(juce::roundToInt(proc.pitchConf.load(std::memory_order_relaxed) * 100.0f)) + "%";
+        g.setFont(mono(10.5f)); const float tw = g.getCurrentFont().getStringWidthFloat(t) + 14.0f;
+        const float cx = juce::jlimit(p.getX() + 4.0f, p.getRight() - tw - 4.0f, x0 + 6.0f);
+        g.setColour(pal().panel2.withAlpha(0.88f)); g.fillRoundedRectangle(cx, p.getBottom() - 24.0f, tw, 17.0f, 5.0f);
+        g.setColour(vio); g.drawText(t, juce::Rectangle<float>(cx, p.getBottom() - 24.0f, tw, 17.0f), juce::Justification::centred, false);
+    }
+
     // -------------------- data --------------------
     void readBands() {
         const double nowGr = juce::Time::getMillisecondCounterHiRes(); const double dtGr = smGrMs > 0.0 ? juce::jlimit(1.0, 100.0, nowGr - smGrMs) : 16.0; smGrMs = nowGr;
         const double atk = 1.0 - std::exp(-dtGr / 15.0), rel = 1.0 - std::exp(-dtGr / 70.0);
         for (int i = 0; i < kNumBands; ++i) {
             auto& h = ps.b[(size_t) i]; auto& b = bv[(size_t) i];
-            b.on = h.on.getBool(); b.placed = b.on || h.placed.getBool(); b.split = h.split.getBool(); b.type = h.type.getInt(); b.freq = h.freq.get(); b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();
+            b.on = h.on.getBool(); b.placed = b.on || h.placed.getBool(); b.split = h.split.getBool(); b.type = h.type.getInt(); b.freq = h.freq.get();
+            { const float ff = h.follow.getBool() ? proc.bandFollowFreq[(size_t) i].load(std::memory_order_relaxed) : 0.0f; if (ff > 1.0f) b.freq = ff; }   // Pitch Follow: node, curve and labels sit on the frequency the band is following right now b.q = h.q.get(); b.tG = h.tGain.get(); b.nG = h.nGain.get(); b.slope = h.slope.getInt();
             b.dTon = h.dynT.on.getBool(); b.dNon = h.dynN.on.getBool();
             b.rngT = h.dynT.range.get(); b.rngN = h.dynN.range.get(); b.ceilT = h.dynT.ceiling.get(); b.ceilN = h.dynN.ceiling.get();
             b.grT = proc.bandTransGrDb[(size_t) i].load(std::memory_order_relaxed); b.grN = proc.bandTonalGrDb[(size_t) i].load(std::memory_order_relaxed);

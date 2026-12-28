@@ -31,7 +31,7 @@ struct PH {
 };
 
 struct BandHandles {
-    PH on, placed, split, solo, soloT, soloN, type, freq, q, slope, tGain, nGain, stereo, pan, width, link, nStereo, nPan, nWidth, scScope, scSource;
+    PH on, placed, split, solo, soloT, soloN, type, freq, q, slope, tGain, nGain, stereo, pan, width, link, nStereo, nPan, nWidth, scScope, scSource, follow, harm, fine, fLo, fHi;
     struct Dyn { PH on, mode, range, ceiling, thresh, ratio, attack, release, aRange, aThresh, aRatio, aAtt, aRel; };
     Dyn dynT, dynN;
 };
@@ -40,7 +40,7 @@ struct GlobalHandles {
     PH sourceType, separation, decay, sensitivity, hf, analyzerSpeed, maskingOn, gdPost,
        gTransOn, gTransExp, gTransThresh, gTransRatio, gTransRange,
        gTonalOn, gTonalExp, gTonalThresh, gTonalRatio, gTonalRange,
-       audition, transOut, tonalOut, outGain, delta, levelMatch, phase;
+       audition, transOut, tonalOut, outGain, delta, levelMatch, phase, pfRange, pfGlide, pfSens, pfHold;
 };
 
 inline bool hasGain(int type) noexcept { return type <= 2; }
@@ -69,6 +69,7 @@ struct ParamSet {
             x.stereo = P(s + "stereo"); x.pan = P(s + "pan"); x.width = P(s + "width"); x.link = P(s + "stereoLink");
             x.nStereo = P(s + "nStereo"); x.nPan = P(s + "nPan"); x.nWidth = P(s + "nWidth");
             x.scScope = P(s + "scScope"); x.scSource = P(s + "scSource");
+            x.follow = P(s + "follow"); x.harm = P(s + "harm"); x.fine = P(s + "fine"); x.fLo = P(s + "fLo"); x.fHi = P(s + "fHi");
             auto D = [&](BandHandles::Dyn& d, const juce::String& n) {
                 d.on = P(s + "dyn" + n + "On"); d.mode = P(s + "dyn" + n + "Mode"); d.range = P(s + "dyn" + n + "Range");
                 d.ceiling = P(s + "dyn" + n + "Ceiling"); d.thresh = P(s + "dyn" + n + "Thresh"); d.ratio = P(s + "dyn" + n + "Ratio");
@@ -90,6 +91,7 @@ struct ParamSet {
         G.gTonalOn = P("gTonalOn"); G.gTonalExp = P("gTonalExp"); G.gTonalThresh = P("gTonalThresh"); G.gTonalRatio = P("gTonalRatio"); G.gTonalRange = P("gTonalRange");
         G.audition = P("auditionMode"); G.transOut = P("transMasterGain"); G.tonalOut = P("tonalMasterGain"); G.outGain = P("outputGain");
         G.phase = P("phaseMode"); G.delta = P("deltaListen"); G.levelMatch = P("trackingLevelMatch");
+        G.pfRange = P("pfRange"); G.pfGlide = P("pfGlide"); G.pfSens = P("pfSens"); G.pfHold = P("pfHold");
     }
 };
 

@@ -385,6 +385,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
         juce::ParameterID{ "analyzerSpeed", 1 }, "Analyzer Speed",
         juce::StringArray{ "Slow", "Medium", "Fast" }, 1));
 
+    // Pitch Follow (V3): global detector settings (per-band switches are registered with the bands)
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{ "pfRange", 1 }, "Pitch Follow Range", juce::StringArray{ "Bass", "Voice", "Lead" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "pfGlide", 1 }, "Pitch Follow Glide", juce::NormalisableRange<float>(1.0f, 200.0f, 1.0f, 0.4f), 25.0f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ "pfSens", 1 }, "Pitch Follow Sensitivity", 0.0f, 100.0f, 70.0f));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{ "pfHold", 1 }, "Pitch Follow Without Pitch", juce::StringArray{ "Hold", "Return to 0 dB" }, 0));
+
     // Inter-Instance Psychoacoustic Masking Visualization
     params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ "maskingOn", 1 }, "Masking Meter", false));
 
@@ -520,6 +526,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
         params.push_back(std::make_unique<juce::AudioParameterChoice>(
             juce::ParameterID{ p + "scSource", 1 }, n + "SC Source",
             juce::StringArray{ "All", "Split", "External" }, 1));
+
+        // Pitch Follow (V3): the band's centre frequency follows the detected note: f = f0 x harmonic x 2^(fine / 1200), kept inside [lower, upper]
+        params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "follow", 1 }, n + "Pitch Follow", false));
+        params.push_back(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID{ p + "harm", 1 }, n + "Follow Harmonic",
+            juce::StringArray{ "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8" }, 0));
+        params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fine", 1 }, n + "Follow Fine", juce::NormalisableRange<float>(-100.0f, 100.0f, 1.0f), 0.0f));
+        params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fLo", 1 }, n + "Follow Lower Limit", juce::NormalisableRange<float>(20.0f, 10000.0f, 0.1f, 0.3f), 30.0f));
+        params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fHi", 1 }, n + "Follow Upper Limit", juce::NormalisableRange<float>(20.0f, 10000.0f, 0.1f, 0.3f), 5000.0f));
     }
 
     return { params.begin(), params.end() };
@@ -565,6 +580,7 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         setParamValue("deltaListen", 0.0f);
     }
 
+    bool anyFollow = false;
     for (int i = 0; i < fidiu::kNumBands; ++i) {
         const auto p = "b" + juce::String(i + 1) + "_";
         const auto& b = preset.bands[static_cast<size_t>(i)];
@@ -607,7 +623,15 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         }
         setParamValue(p + "scSource", static_cast<float>(b.scSource));
         setParamValue(p + "scScope", static_cast<float>(b.scScope));
+        // Pitch Follow (V3): every preset sets the band's follow state (off for all older presets), harmonic, fine tuning and limits
+        const bool fol = b.enabled && b.follow > 0; anyFollow = anyFollow || fol;
+        setParamValue(p + "follow", fol ? 1.0f : 0.0f);
+        setParamValue(p + "harm", static_cast<float>(juce::jlimit(0, 7, (b.follow > 0 ? b.follow : 1) - 1)));
+        setParamValue(p + "fine", static_cast<float>(b.followFine));
+        setParamValue(p + "fLo", static_cast<float>(b.followLo));
+        setParamValue(p + "fHi", static_cast<float>(b.followHi));
     }
+    if (anyFollow) setParamValue("pfRange", static_cast<float>(juce::jlimit(0, 2, preset.pfRange)));   // the detector range comes with the preset only when it uses Pitch Follow
 
     capturePresetBaseline();
     updateHostDisplay(juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged(true));
@@ -632,7 +656,8 @@ void FidiuSplitEQAudioProcessor::initTrackedPresetParams() {
         "maskingOn",
         "globalDynPost", "gTransOn", "gTransExp", "gTransThresh", "gTransRatio", "gTransRange",
         "gTonalOn", "gTonalExp", "gTonalThresh", "gTonalRatio", "gTonalRange",
-        "transMasterGain", "tonalMasterGain", "outputGain"
+        "transMasterGain", "tonalMasterGain", "outputGain",
+        "pfRange", "pfGlide", "pfSens", "pfHold"
     };
     for (const char* id : globalIds) addId(id);
 
@@ -643,7 +668,8 @@ void FidiuSplitEQAudioProcessor::initTrackedPresetParams() {
         "dynRangeAuto", "dynThreshAuto", "dynRatioAuto", "dynAttAuto", "dynRelAuto",
         "dynTonalOn", "dynTonalMode", "dynTonalRange", "dynTonalCeiling", "dynTonalThresh", "dynTonalRatio", "dynTonalAttack", "dynTonalRelease",
         "dynTonalRangeAuto", "dynTonalThreshAuto", "dynTonalRatioAuto", "dynTonalAttAuto", "dynTonalRelAuto",
-        "scScope", "scSource"
+        "scScope", "scSource",
+        "follow", "harm", "fine", "fLo", "fHi"
     };
     for (int i = 0; i < fidiu::kNumBands; ++i) {
         const auto prefix = "b" + juce::String(i + 1) + "_";
@@ -675,6 +701,10 @@ void FidiuSplitEQAudioProcessor::initCachedParams() {
     cachedGlobal.outputGain         = apvts.getRawParameterValue("outputGain");
     cachedGlobal.deltaListen        = apvts.getRawParameterValue("deltaListen");
     cachedGlobal.trackingLevelMatch = apvts.getRawParameterValue("trackingLevelMatch");
+    cachedGlobal.pfRange            = apvts.getRawParameterValue("pfRange");
+    cachedGlobal.pfGlide            = apvts.getRawParameterValue("pfGlide");
+    cachedGlobal.pfSens             = apvts.getRawParameterValue("pfSens");
+    cachedGlobal.pfHold             = apvts.getRawParameterValue("pfHold");
 
     for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) {
         const auto p = "b" + juce::String(static_cast<int>(i) + 1) + "_";
@@ -724,6 +754,11 @@ void FidiuSplitEQAudioProcessor::initCachedParams() {
         b.dynTonalRelAuto    = apvts.getRawParameterValue(p + "dynTonalRelAuto");
         b.scScope            = apvts.getRawParameterValue(p + "scScope");
         b.scSource           = apvts.getRawParameterValue(p + "scSource");
+        b.follow             = apvts.getRawParameterValue(p + "follow");
+        b.harm               = apvts.getRawParameterValue(p + "harm");
+        b.fine               = apvts.getRawParameterValue(p + "fine");
+        b.fLo                = apvts.getRawParameterValue(p + "fLo");
+        b.fHi                = apvts.getRawParameterValue(p + "fHi");
     }
 }
 
@@ -981,6 +1016,10 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     for (auto& b : bands) b.prepare(currentSampleRate);
     bandKeyValid.fill(false);
     lpEngine.prepare(currentSampleRate, &bands);
+    pitchTracker.prepare(currentSampleRate); pitchRunning = false;
+    followHave.fill(false); followLog.fill(0.0); followAmt.fill(1.0);
+    for (auto& f : bandFollowFreq) f.store(0.0f, std::memory_order_relaxed);
+    pitchF0.store(0.0f, std::memory_order_relaxed); pitchConf.store(0.0f, std::memory_order_relaxed);
     lpDryDelay.prepare(6, kLinearPhaseLatency); lpSoloDelay.prepare(4, kLinearPhaseLatency);
     phaseActive = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
     phaseFade = 1.0;
@@ -1170,6 +1209,23 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         if (st || sn) anySolo = true;
     }
 
+    // ---- Pitch Follow (V3): the detector runs only while a band follows, and not in Linear Phase (its filters cannot move in real time: the band then stays where it was)
+    const bool lpModeNow = (phaseActive == 2);
+    bool anyFollow = false;
+    for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) if (loadParam(cachedBands[i].follow, 0.0f) > 0.5f && loadParam(cachedBands[i].on, 0.0f) > 0.5f) { anyFollow = true; break; }
+    const bool wantPitch = anyFollow && !lpModeNow;
+    if (wantPitch) {
+        pitchTracker.setRange(juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.pfRange, 0.0f))));
+        pitchTracker.setSensitivity(loadParam(cachedGlobal.pfSens, 70.0f));
+        if (!pitchRunning) pitchTracker.reset();
+    }
+    pitchRunning = wantPitch;
+    const float pitchNow = wantPitch ? pitchTracker.f0() : 0.0f;
+    pitchF0.store(pitchNow, std::memory_order_relaxed); pitchConf.store(wantPitch ? pitchTracker.confidence() : 0.0f, std::memory_order_relaxed);
+    const double blockSec = static_cast<double>(std::max(1, numSamples)) / std::max(8000.0, currentSampleRate);
+    const double glideMs = std::clamp(static_cast<double>(loadParam(cachedGlobal.pfGlide, 25.0f)), 1.0, 200.0);
+    const bool returnToZero = loadParam(cachedGlobal.pfHold, 0.0f) > 0.5f;
+
     bool allBandsFlat = true;
     for (size_t i = 0; i < fidiu::kNumBandsZ; ++i) {
         const auto& cb = cachedBands[i];
@@ -1185,6 +1241,26 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         s.slopeIndex = juce::jlimit(0, 8, static_cast<int>(loadParam(cb.slope, 1.0f)));
         s.transientGainDb = loadParam(cb.tGain, 0.0f);
         s.tonalGainDb = loadParam(cb.nGain, 0.0f);
+        {   // Pitch Follow: this band's centre frequency = detected note x harmonic (+ fine cents), glided and kept inside its limits
+            const bool fol = loadParam(cb.follow, 0.0f) > 0.5f && loadParam(cb.on, 0.0f) > 0.5f;
+            if (fol) {
+                if (pitchNow > 0.0f && !lpModeNow) {
+                    const int harm = 1 + juce::jlimit(0, 7, static_cast<int>(loadParam(cb.harm, 0.0f)));
+                    const double lo = std::clamp(static_cast<double>(loadParam(cb.fLo, 30.0f)), 10.0, 20000.0), hi = std::max(lo, std::clamp(static_cast<double>(loadParam(cb.fHi, 5000.0f)), 10.0, 30000.0));
+                    const double ft = std::clamp(static_cast<double>(pitchNow) * harm * std::exp2(static_cast<double>(loadParam(cb.fine, 0.0f)) / 1200.0), lo, hi);
+                    const double lg = std::log(ft);
+                    if (!followHave[i]) { followLog[i] = lg; followHave[i] = true; }
+                    else followLog[i] += (lg - followLog[i]) * (1.0 - std::exp(-blockSec / (glideMs * 0.001)));
+                }
+                if (followHave[i]) s.freqHz = std::exp(followLog[i]);   // never found a pitch yet (or Linear Phase from the start): the FREQ knob value stays
+                const double amtTarget = (returnToZero && pitchNow <= 0.0f && !lpModeNow) ? 0.0 : 1.0;   // "Return to 0 dB": without a clear pitch the band's gain fades out (about 120 ms)
+                followAmt[i] += (amtTarget - followAmt[i]) * (1.0 - std::exp(-blockSec / 0.12));
+                if (followAmt[i] < 0.9999) { s.transientGainDb *= followAmt[i]; s.tonalGainDb *= followAmt[i]; }
+                bandFollowFreq[i].store(followHave[i] ? static_cast<float>(s.freqHz) : 0.0f, std::memory_order_relaxed);
+            } else {
+                followHave[i] = false; followAmt[i] = 1.0; bandFollowFreq[i].store(0.0f, std::memory_order_relaxed);
+            }
+        }
         s.stereoMode = static_cast<fidiu::StereoMode>(juce::jlimit(0, 5, static_cast<int>(loadParam(cb.stereo, 0.0f))));
         s.pan = loadParam(cb.pan, 0.0f);
         s.width = loadParam(cb.width, 100.0f);
@@ -1324,6 +1400,7 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         double tL = 0.0, nL = 0.0, tR = 0.0, nR = 0.0;
         splitter.processStereo(inL, inR, tL, tR, nL, nR);
         const double dryTL = tL, dryTR = tR, dryNL = nL, dryNR = nR;
+        if (pitchRunning) pitchTracker.push(0.5 * (nL + nR));   // Pitch Follow: the detector listens to the Tonal stream (the Transient stream, clicks and noise, is left out)
         smartAnalyze.processSample(dryTL, dryTR, dryNL, dryNR);
         lap(0);
 
@@ -1849,7 +1926,13 @@ void FidiuSplitEQAudioProcessor::setSmartAnalyzeStyle(int style) {
 void FidiuSplitEQAudioProcessor::setAnalyzeCorrectionEnabled(int index, bool on) {
     if (!lastAnalyzeSolution.valid || index < 0 || index >= lastAnalyzeSolution.correctionCount) return;
     lastAnalyzeSolution.corrections[(size_t) index].enabled = on;
-    applyAnalyzeSolutionScaled(lastAnalyzeSolution, analyzeStrengthPct.load(std::memory_order_relaxed));
+    // A/B listening: only the band(s) of THIS correction switch on / off (violet dynamic ones included: a band that is off has no curve and no dynamics on the graph).
+    // Every other band, the source knobs and any manual edit made after the analysis stay exactly as they are.
+    for (size_t i = 0; i < (size_t) fidiu::kPlanBands; ++i) {
+        const auto& plan = lastAnalyzeSolution.bands[i];
+        if (plan.correctionId != index || !plan.enabled) continue;
+        setParamValue("b" + juce::String(juce::jlimit(0, fidiu::kNumBands - 1, plan.bandIndex) + 1) + "_on", on ? 1.0f : 0.0f);
+    }
 }
 
 void FidiuSplitEQAudioProcessor::undoSmartAnalyze() {

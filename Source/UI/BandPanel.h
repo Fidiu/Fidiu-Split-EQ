@@ -13,7 +13,7 @@ namespace fidiu::ui {
 
 class BandPanel : public juce::Component {
 public:
-    struct Hooks { std::function<void()> commit; std::function<void(juce::Component&)> toggleStereoPop; };
+    struct Hooks { std::function<void()> commit; std::function<void(juce::Component&)> toggleStereoPop, togglePitchPop; };
 
     BandPanel(FidiuSplitEQAudioProcessor& p, ParamSet& s, PlotComponent& pl, Hooks h)
         : proc(p), ps(s), plot(pl), hooks(std::move(h))
@@ -27,8 +27,9 @@ public:
             };
         };
         auto mk = [&](FKnob::Cfg c) { c.inspector = true; c.balloon = &balloon; auto k = std::make_unique<FKnob>(std::move(c)); addAndMakeVisible(*k); return k; };
-        FKnob::Cfg cf; cf.label = "FREQ"; cf.balloonTitle = "Frequency"; cf.showDefault = true; cf.colour = pal().silver; cf.fmt = [](float v) { return fmtHz(v); }; cf.parse = [](const juce::String& s, double& o) { return parseFreq(s, o); };
-        cf.onChanged = prop(&BandHandles::freq, true); cf.onCommit = commitFn; kFreq = mk(cf);
+        FKnob::Cfg cf; cf.label = "FREQ"; cf.balloonTitle = "Frequency"; cf.showDefault = true; cf.colour = pal().silver; cf.fmt = [this](float v) { return knobFollowing() ? "x" + juce::String(juce::roundToInt(v) + 1) : fmtHz(v); };   // Pitch Follow on: the knob shows the harmonic (x1..x8) instead of the frequency
+        cf.parse = [this](const juce::String& s, double& o) { if (knobFollowing()) { const int n = s.retainCharacters("0123456789").getIntValue(); if (n < 1) return false; o = juce::jlimit(1, 8, n) - 1; return true; } return parseFreq(s, o); };
+        { auto pf = prop(&BandHandles::freq, true); cf.onChanged = [this, pf](float o, float n) { if (!knobFollowing()) pf(o, n); }; } cf.onCommit = commitFn; kFreq = mk(cf);
         FKnob::Cfg cq; cq.label = "Q"; cq.balloonTitle = "Q"; cq.showDefault = true; cq.colour = pal().silver; cq.fmt = [](float v) { return juce::String(v, 2); };
         cq.enabledFn = [this] { return true; };
         // Q stays active on Low / High Cut: it shapes the knee (1.00 = flat Butterworth)
@@ -75,6 +76,10 @@ public:
         addAndMakeVisible(shape); shape.onClick = [this] { showTypeMenu(); };
         slopeBtn.chevron(); slopeBtn.textFn([this] { return juce::String(eq::kSlopeDb[std::clamp(ps.b[(size_t) plot.sel].slope.getInt(), 0, 8)]) + " dB/oct"; });
         addAndMakeVisible(slopeBtn); slopeBtn.onClick = [this] { showSlopeMenu(); };
+        followBtn.accent(pal().violet); followBtn.alignLeft();
+        followBtn.textFn([this] { auto& h = ps.b[(size_t) plot.sel]; const float f = proc.bandFollowFreq[(size_t) plot.sel].load(std::memory_order_relaxed); return h.follow.getBool() ? (f > 0.0f ? fmtHz(f) : juce::String("Follow")) : juce::String("Follow"); });
+        followBtn.icon([](juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { g.setColour(c); const float cy = r.getCentreY() + 2.5f; g.fillEllipse(r.getX() + 1.0f, cy - 2.5f, 6.0f, 5.0f); g.drawLine(r.getX() + 6.5f, cy, r.getX() + 6.5f, cy - 8.0f, 1.4f); g.drawLine(r.getX() + 6.5f, cy - 8.0f, r.getX() + 10.0f, cy - 6.0f, 1.4f); });
+        addAndMakeVisible(followBtn); followBtn.onClick = [this] { if (hooks.togglePitchPop) hooks.togglePitchPop(followBtn); };
         addChildComponent(balloon);
         prev.setButtonText(juce::String::fromUTF8("\342\200\271")); next.setButtonText(juce::String::fromUTF8("\342\200\272"));
         for (auto* b : { &prev, &next }) { addAndMakeVisible(*b); }
@@ -113,6 +118,7 @@ public:
         soloSeg.setHostParams([this](int i) { auto& h = ps.b[(size_t) plot.sel]; return i == 1 ? h.soloN : h.soloT; });   // ◆ -> Solo Transient, ● -> Solo Tonal, ◆● -> Solo Transient
         power.setTooltip(tr("Turns this band on or off.", "Porne\310\231te sau opre\310\231te aceast\304\203 band\304\203."));
         shape.setTooltip(tr("Filter type of the band (Bell, Shelf, Cut, Notch, Band-pass...).", "Tipul de filtru al benzii (Bell, Shelf, Cut, Notch, Band-pass...)."));
+        followBtn.setTooltip(tr("Pitch Follow: this band's centre frequency follows the detected note (harmonic, fine tuning and limits in the window). Click to open the window.", "Pitch Follow: frecven\310\233a central\304\203 a benzii urm\304\203re\310\231te nota detectat\304\203 (armonic\304\203, acordaj fin \310\231i limite \303\256n fereastr\304\203). Click ca s\304\203 deschizi fereastra."));
         slopeBtn.setTooltip(tr("Slope of the filter in dB/octave (6 to 96), independent of Q. Steeper = a narrower, more surgical skirt.", "Panta filtrului \303\256n dB/octav\304\203 (6 p\303\242n\304\203 la 96), independent\304\203 de Q. Mai abrupt = poal\304\203 mai \303\256ngust\304\203, mai chirurgical\304\203."));
         prev.setTooltip(tr("Previous band.", "Banda anterioar\304\203.")); next.setTooltip(tr("Next band.", "Banda urm\304\203toare."));
         dynBtn.setTooltip(tr("\302\273 / \302\253  Shows or hides the dynamics part (Threshold, Sidechain, Ratio, Attack, Release). Opens by itself when dynamics is switched on.", "\302\273 / \302\253  Arat\304\203 sau ascunde partea de dinamic\304\203 (Threshold, Sidechain, Ratio, Attack, Release). Se deschide singur c\303\242nd porne\310\231ti dinamica."));
@@ -161,6 +167,7 @@ public:
 
     void cancelInteraction() { for (auto* k : { kFreq.get(), kQ.get(), kAtk.get(), kRel.get() }) k->cancelInteraction(); kT->cancelInteraction(); kN->cancelInteraction(); kThr->cancelInteraction(); kRatio->cancelInteraction(); }
     void refresh() {
+        applyFreqKnob(false);
         const bool comb = combinedNow();
         if (comb != lastComb) { lastComb = comb; layoutNow(); kT->repaint(); if (onLayoutChange) onLayoutChange(); }
         if (isCutNow() != lastCut) { lastCut = isCutNow(); layoutNow(); }
@@ -182,9 +189,16 @@ public:
         dynBtn.setOn(dynOpen); { const auto tn = PlotComponent::typeName(typeNow()); if (tn != lastTypeName) { lastTypeName = tn; shape.setTooltip(tn + tr("  (filter type)", "  (tipul filtrului)")); } }
         repaint();
     }
+    bool knobFollowing() const { return ps.b[(size_t) plot.sel].follow.getBool(); }
+    // the FREQ knob edits the band's frequency, or its harmonic (x1..x8) while Pitch Follow is on for that band
+    void applyFreqKnob(bool force) {
+        auto& h = ps.b[(size_t) plot.sel]; const bool f = h.follow.getBool();
+        if (!force && f == lastFollowKnob) return;
+        lastFollowKnob = f; kFreq->cfg.param = f ? h.harm : h.freq; kFreq->cfg.label = f ? "HARM" : "FREQ"; kFreq->cfg.balloonTitle = f ? "Harmonic" : "Frequency"; kFreq->cfg.showDefault = !f; kFreq->repaint();
+    }
     void rebind() {
         auto& h = ps.b[(size_t) plot.sel]; auto& D = dynParams();
-        kFreq->cfg.param = h.freq; kQ->cfg.param = h.q;
+        applyFreqKnob(true); kQ->cfg.param = h.q;
         kT->cfg.gain = h.tGain; kN->cfg.gain = h.nGain; kT->cfg.range = h.dynT.range; kN->cfg.range = h.dynN.range;
         kThr->cfg.thresh = D.thresh; kThr->cfg.autoP = D.aThresh;
         kAtk->cfg.param = D.attack; kAtk->cfg.autoParam = D.aAtt; kRel->cfg.param = D.release; kRel->cfg.autoParam = D.aRel;
@@ -286,6 +300,7 @@ public:
         power.setBounds(X + 14, 65 - kRowUp, 20, 20);
         shape.setBounds(X + 38, 62 - kRowUp, 50, 26);
         stereoBtn.setBounds(X + 92, 62 - kRowUp, stereoBtnW(), 26);
+        followBtn.setBounds(X + 130, 96 - kRowUp, 56, 22);
         slopeBtn.setBounds(X + 38, 96 - kRowUp, 88, 22);   // left edge aligned with the filter-type button slopeBtn.setEnabled(true); slopeBtn.setAlpha(1.0f);
         // knobs: FREQ, GAIN(s), Q share one centre line (the GAIN knob is the biggest)
         kFreq->setBounds(X + gg.F - 26, 48, 52, 76); kQ->setBounds(X + gg.Q - 26, 48, 52, 76);
@@ -317,8 +332,9 @@ private:
     int navCx = 0;
     ValueBalloon balloon;   // the hover balloon (name + value) of every knob / slider; declared first so it outlives them
     FidiuSplitEQAudioProcessor& proc; ParamSet& ps; PlotComponent& plot; Hooks hooks;
+    bool lastFollowKnob = false;
     std::unique_ptr<FKnob> kFreq, kQ, kAtk, kRel; std::unique_ptr<FGainKnob> kT, kN; std::unique_ptr<FThreshSlider> kThr; std::unique_ptr<FRatioSlider> kRatio;
-    FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
+    FButton power{ "", FButton::Power }, shape{ "", FButton::Flat }, slopeBtn{ "", FButton::Mini }, followBtn{ "", FButton::Mini }, prev{ "", FButton::Icon }, next{ "", FButton::Icon },
             dynBtn{ "", FButton::Mini }, stereoBtn{ "", FButton::Flat }, del{ "", FButton::Icon }, powT{ "", FButton::Power }, powN{ "", FButton::Power };
     int lastStereoW = 0;
     juce::Colour lastDetCol;

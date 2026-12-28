@@ -14,6 +14,7 @@
 #include "DSP/InstanceRegistry.h"
 #include "DSP/SmartAnalyzeEngine.h"
 #include "DSP/LinearPhaseEngine.h"
+#include "DSP/PitchTracker.h"
 
 class FidiuSplitEQAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::AudioProcessorValueTreeState::Listener {
 public:
@@ -122,6 +123,9 @@ public:
     std::array<std::atomic<float>, fidiu::kNumBands> bandTonalGrDb;
     std::array<std::atomic<float>, fidiu::kNumBands> bandTransLvlDb;   // detector level (dB) per band / stream, for the threshold slider's light
     std::array<std::atomic<float>, fidiu::kNumBands> bandTonalLvlDb;
+    // Pitch Follow (V3): effective frequency of every following band (0 = not following / no pitch yet) and the detected fundamental (0 = none) with its confidence, for the UI
+    std::array<std::atomic<float>, fidiu::kNumBands> bandFollowFreq{};
+    std::atomic<float> pitchF0{ 0.0f }, pitchConf{ 0.0f };
 
     std::shared_ptr<std::atomic<bool>> getAliveToken() const noexcept { return aliveToken; }
 
@@ -190,6 +194,11 @@ private:
         std::atomic<float>* dynTonalRelAuto = nullptr;
         std::atomic<float>* scScope = nullptr;
         std::atomic<float>* scSource = nullptr;
+        std::atomic<float>* follow = nullptr;   // Pitch Follow (V3): on, harmonic 0..7 (x1..x8), fine (cents), lower / upper limit (Hz)
+        std::atomic<float>* harm = nullptr;
+        std::atomic<float>* fine = nullptr;
+        std::atomic<float>* fLo = nullptr;
+        std::atomic<float>* fHi = nullptr;
     };
 
     struct CachedGlobalParams {
@@ -216,6 +225,10 @@ private:
         std::atomic<float>* outputGain = nullptr;
         std::atomic<float>* deltaListen = nullptr;
         std::atomic<float>* trackingLevelMatch = nullptr;
+        std::atomic<float>* pfRange = nullptr;   // Pitch Follow: detector range (Bass / Voice / Lead), glide (ms), sensitivity (%), behaviour without a clear pitch (Hold / Return to 0 dB)
+        std::atomic<float>* pfGlide = nullptr;
+        std::atomic<float>* pfSens = nullptr;
+        std::atomic<float>* pfHold = nullptr;
     };
 
     static inline float loadParam(const std::atomic<float>* ptr, float fallback = 0.0f) noexcept {
@@ -236,6 +249,8 @@ public:
 private:
     fidiu::StructuralSplitter64 splitter;
     std::array<fidiu::DynamicSplitBand64, fidiu::kNumBands> bands;
+    fidiu::PitchTracker pitchTracker; bool pitchRunning = false;
+    std::array<double, fidiu::kNumBands> followLog{}, followAmt{}; std::array<bool, fidiu::kNumBands> followHave{};   // per band: smoothed ln(Hz) of the followed frequency, and the 0..1 "Return to 0 dB" fade
     std::array<std::array<double, 40>, fidiu::kNumBands> lastBandKey{}; std::array<bool, fidiu::kNumBands> bandKeyValid{};   // configure() is skipped while a band's parameters are unchanged
     fidiu::GlobalDynamics64 globalDynamics;
     double currentSampleRate = 48000.0;
