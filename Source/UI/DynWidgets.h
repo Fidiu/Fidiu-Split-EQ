@@ -18,6 +18,7 @@ public:
         std::function<bool()> enabledFn;                    // gain editable (type has gain)
         std::function<bool()> dynOnFn;                      // dynamics active for this stream (ring brightness)
         std::function<bool()> selectedFn;                   // this stream is the one the dynamics controls edit
+        std::function<bool()> specFn;                       // Spectral node: the Dynamic Range ring is hidden and the body is the Range of the stream (a violet ring follows it)
         std::function<float()> grFn;                        // gain change of the dynamics (dB, negative = reduction): drawn as the GR lane on the outer third of the ring
         std::function<void(float, float)> onGainChanged;    // old, new
         std::function<void(float)> onRangeChanged;          // new value (the panel mirrors it to the other stream for a combined node and switches dynamics on)
@@ -64,7 +65,8 @@ public:
         else { g.setColour(ringHot ? juce::Colour(0xff0c0a12) : juce::Colour(0xff423e52)); g.strokePath(arcPath(rm, start, end), stB(rw)); }   // clearly visible trough, also without a Dynamic Range
         // everything on the ring starts at the GAIN angle (30 dB = 135 degrees, same scale as the ring): the "<|>" handle, the Dynamic Range and the GR lane
         const float gAng = juce::degreesToRadians(juce::jlimit(-30.0f, 30.0f, cfg.gain.valid() ? cfg.gain.get() : 0.0f) / 30.0f * 135.0f);
-        const float rngV = cfg.range.valid() ? cfg.range.get() : 0.0f; const bool hasRange = std::abs(rngV) > 0.05f;
+        const bool spec = cfg.specFn && cfg.specFn();
+        const float rngV = (cfg.range.valid() && !spec) ? cfg.range.get() : 0.0f; const bool hasRange = std::abs(rngV) > 0.05f;
         const float tAng = juce::degreesToRadians(juce::jlimit(-30.0f, 30.0f, (cfg.gain.valid() ? cfg.gain.get() : 0.0f) + rngV) / 30.0f * 135.0f);
         const float dimA = dynOn ? 1.0f : 0.45f;
         if (hasRange) {
@@ -84,6 +86,10 @@ public:
                 g.strokePath(arcPath(rm, gAng + span * t0, gAng + span * t1 + (t1 < 1.0f ? 0.012f * sg2 : 0.0f)), stB(rw));
             }
             if (std::abs(span) > 0.002f) { g.setColour(juce::Colour(0xff968c96).withAlpha(0.8f * dimA)); g.drawLine(cx + (rm - rw * 0.5f) * std::sin(tAng), cy - (rm - rw * 0.5f) * std::cos(tAng), cx + (rm + rw * 0.5f) * std::sin(tAng), cy - (rm + rw * 0.5f) * std::cos(tAng), 0.8f); }
+        }
+        if (spec) {   // Spectral: a violet arc on the ring from the 12 o'clock mark to the Range (the same scale as the body)
+            const float gv = cfg.gain.valid() ? cfg.gain.get() : 0.0f;
+            if (std::abs(gv) > 0.05f) { g.setColour(juce::Colour(0xffb266ff).withAlpha(0.95f)); g.strokePath(arcPath(rm, 0.0f, gAng), stB(rw * 0.6f)); }
         }
         {   // thin edges and scale ticks (0 and the +-30 dB ends) so the ring reads as a scale
             const auto edge = p.light ? juce::Colours::black.withAlpha(0.22f) : juce::Colour(0xff68647c);
@@ -178,6 +184,7 @@ private:
     }
     const PH& activeParam() const { return ringDrag ? cfg.range : cfg.gain; }
     bool isRing(juce::Point<int> pt) const {
+        if (cfg.specFn && cfg.specFn()) return false;
         const float dx = (float) pt.x - (float) getWidth() * 0.5f, dy = (float) pt.y - (float) kCy; const float d = std::sqrt(dx * dx + dy * dy);
         return d > kFace + 1.0f;
     }
@@ -316,7 +323,7 @@ private:
 // ----------------------------------------------------------------------------------------------
 class FRatioSlider : public juce::Component, public juce::SettableTooltipClient {
 public:
-    struct Cfg { PH ratio; std::function<bool()> enabledFn; std::function<void()> onChanged, onCommit; ValueBalloon* balloon = nullptr; };
+    struct Cfg { PH ratio; std::function<bool()> enabledFn; std::function<void()> onChanged, onCommit; ValueBalloon* balloon = nullptr; std::function<bool()> detailFn; };   // detailFn true: the slider edits Spectral Detail (0..100 %, violet) instead of the Ratio
     explicit FRatioSlider(Cfg c) : cfg(std::move(c)) {}
     ~FRatioSlider() override { if (cfg.balloon) cfg.balloon->forget(this); if (dragging) { dragging = false; cfg.ratio.end(); } }
     Cfg cfg;
@@ -329,14 +336,15 @@ public:
         auto tr_ = getLocalBounds().toFloat().reduced(7.0f, 0.0f);   // the value is in the hover balloon only
         const float cy = tr_.getCentreY();
         g.setColour(p.light ? juce::Colours::black.withAlpha(0.14f) : juce::Colours::white.withAlpha(0.12f)); g.fillRoundedRectangle(tr_.getX(), cy - 2.0f, tr_.getWidth(), 4.0f, 2.0f);
-        const float x = tr_.getX() + tr_.getWidth() * tOf(cfg.ratio.get());
-        g.setColour(p.green); g.fillRoundedRectangle(tr_.getX(), cy - 2.0f, x - tr_.getX(), 4.0f, 2.0f);
-        g.setColour(p.green.withAlpha(0.28f)); g.fillEllipse(x - 8.0f, cy - 8.0f, 16.0f, 16.0f);
+        const bool det = isDetail(); const auto col = det ? p.violet : p.green;
+        const float x = tr_.getX() + tr_.getWidth() * (det ? juce::jlimit(0.0f, 1.0f, cfg.ratio.get() * 0.01f) : tOf(cfg.ratio.get()));
+        g.setColour(col); g.fillRoundedRectangle(tr_.getX(), cy - 2.0f, x - tr_.getX(), 4.0f, 2.0f);
+        g.setColour(col.withAlpha(0.28f)); g.fillEllipse(x - 8.0f, cy - 8.0f, 16.0f, 16.0f);
         g.setColour(p.light ? p.text : juce::Colours::white); g.fillEllipse(x - 5.5f, cy - 5.5f, 11.0f, 11.0f);
     }
     void mouseEnter(const juce::MouseEvent&) override {
         if (!cfg.balloon) return;
-        cfg.balloon->arm(this, juce::Rectangle<int>(getWidth() / 2 - 20, 0, 40, getHeight()), [this] { return std::make_pair(tr("Ratio", "Ratio"), juce::String(cfg.ratio.get(), 1) + ":1"); });
+        cfg.balloon->arm(this, juce::Rectangle<int>(getWidth() / 2 - 20, 0, 40, getHeight()), [this] { return isDetail() ? std::make_pair(tr("Detail", "Detaliu"), juce::String(juce::roundToInt(cfg.ratio.get())) + " %") : std::make_pair(tr("Ratio", "Ratio"), juce::String(cfg.ratio.get(), 1) + ":1"); });
     }
     void mouseExit(const juce::MouseEvent&) override { if (!dragging && cfg.balloon) cfg.balloon->release(this); }
     void mouseDown(const juce::MouseEvent& e) override {
@@ -350,15 +358,18 @@ public:
     void mouseDoubleClick(const juce::MouseEvent&) override { cfg.ratio.commit(cfg.ratio.defaultPlain()); if (cfg.onChanged) cfg.onChanged(); if (cfg.onCommit) cfg.onCommit(); }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
         const float step = (e.mods.isShiftDown() ? 0.004f : 0.025f) * (w.deltaY > 0 ? 1.0f : -1.0f);
-        cfg.ratio.begin(); cfg.ratio.set(std::round(rOf(tOf(cfg.ratio.get()) + step) * 10.0f) / 10.0f); cfg.ratio.end();
+        if (isDetail()) { cfg.ratio.begin(); cfg.ratio.set(std::round(juce::jlimit(0.0f, 100.0f, cfg.ratio.get() + step * 100.0f))); cfg.ratio.end(); }
+        else { cfg.ratio.begin(); cfg.ratio.set(std::round(rOf(tOf(cfg.ratio.get()) + step) * 10.0f) / 10.0f); cfg.ratio.end(); }
         if (cfg.onChanged) cfg.onChanged(); if (cfg.onCommit) cfg.onCommit();
     }
 private:
     bool dragging = false; float lastV = -1e9f;
+    bool isDetail() const { return cfg.detailFn && cfg.detailFn(); }
     void apply(const juce::MouseEvent& e) {
         auto tr_ = getLocalBounds().toFloat().reduced(7.0f, 0.0f);
         const float t = (e.position.x - tr_.getX()) / std::max(1.0f, tr_.getWidth());
-        cfg.ratio.set(std::round(rOf(t) * (e.mods.isShiftDown() ? 100.0f : 10.0f)) / (e.mods.isShiftDown() ? 100.0f : 10.0f));
+        if (isDetail()) cfg.ratio.set(std::round(juce::jlimit(0.0f, 1.0f, t) * 100.0f));
+        else cfg.ratio.set(std::round(rOf(t) * (e.mods.isShiftDown() ? 100.0f : 10.0f)) / (e.mods.isShiftDown() ? 100.0f : 10.0f));
         if (cfg.onChanged) cfg.onChanged(); repaint();
     }
 };

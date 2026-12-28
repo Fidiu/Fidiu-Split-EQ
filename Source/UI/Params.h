@@ -31,7 +31,7 @@ struct PH {
 };
 
 struct BandHandles {
-    PH on, placed, split, solo, soloT, soloN, type, freq, q, slope, tGain, nGain, stereo, pan, width, link, nStereo, nPan, nWidth, scScope, scSource, follow, harm, fine, fLo, fHi;
+    PH on, placed, split, solo, soloT, soloN, type, freq, q, slope, tGain, nGain, stereo, pan, width, link, nStereo, nPan, nWidth, scScope, scSource, follow, harm, fine, fLo, fHi, specOn, specDetail;
     struct Dyn { PH on, mode, range, ceiling, thresh, ratio, attack, release, aRange, aThresh, aRatio, aAtt, aRel; };
     Dyn dynT, dynN;
 };
@@ -69,7 +69,7 @@ struct ParamSet {
             x.stereo = P(s + "stereo"); x.pan = P(s + "pan"); x.width = P(s + "width"); x.link = P(s + "stereoLink");
             x.nStereo = P(s + "nStereo"); x.nPan = P(s + "nPan"); x.nWidth = P(s + "nWidth");
             x.scScope = P(s + "scScope"); x.scSource = P(s + "scSource");
-            x.follow = P(s + "follow"); x.harm = P(s + "harm"); x.fine = P(s + "fine"); x.fLo = P(s + "fLo"); x.fHi = P(s + "fHi");
+            x.follow = P(s + "follow"); x.harm = P(s + "harm"); x.fine = P(s + "fine"); x.fLo = P(s + "fLo"); x.fHi = P(s + "fHi"); x.specOn = P(s + "specOn"); x.specDetail = P(s + "specDetail");
             auto D = [&](BandHandles::Dyn& d, const juce::String& n) {
                 d.on = P(s + "dyn" + n + "On"); d.mode = P(s + "dyn" + n + "Mode"); d.range = P(s + "dyn" + n + "Range");
                 d.ceiling = P(s + "dyn" + n + "Ceiling"); d.thresh = P(s + "dyn" + n + "Thresh"); d.ratio = P(s + "dyn" + n + "Ratio");

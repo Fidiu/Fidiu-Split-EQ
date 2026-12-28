@@ -1,0 +1,353 @@
+#pragma once
+// Spectral nodes (V3): a node switched to Spectral no longer cuts with a filter. Its frequency, Q and type draw a REGION, its Range
+// (one per stream: Transient and Tonal) is the deepest cut allowed inside that region, and the cut itself is decided per frequency
+// bin, live, by the detector (STFT 4096 points, hop 1024).
+//
+// The engine works as a correction added to the finished output: the output is delayed by kLatency samples and the correction
+// (what the Transient and the Tonal stream lose in the spectrum) is added to it, so Delta, Bypass, Solo and Audition keep working
+// without any change. Pure C++ (no JUCE). Latency is kLatency samples (reported by the plugin while a spectral node exists).
+//
+// Detection per node and stream:
+//  - source All: the whole signal (Transient + Tonal), Split: the stream itself, External: the sidechain
+//  - Auto threshold: narrow peaks above the broad spectral shape are reduced (resonances); manual threshold: bins above the level
+//  - External: this signal gives way only where the sidechain is louder at the same frequency
+//  - the width of every cut and the attack / release depend on the frequency (wide and slow in the bass, narrow and fast in the highs)
+//  - stereo: Stereo (one gain on both channels), Mid or Side
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+namespace fidiu {
+
+class NodeSpectral {
+public:
+    static constexpr int kN = 4096, kHop = 1024, kHalf = kN / 2, kLatency = kN, kAcc = 2 * kN, kYRing = 8192, kNodes = 24, kCurvePts = 128;
+
+    struct Node {
+        bool active = false;
+        int type = 0;                                   // 0 Bell, 1 Low shelf, 2 High shelf
+        float freq = 1000.0f, q = 1.0f;
+        std::array<float, 2> range{ { 0.0f, 0.0f } };   // dB (<= 0) for the Transient and the Tonal stream; 0 = no cut on that stream
+        float detail = 0.55f;                           // 0..1: broad and gentle ... narrow and selective
+        int source = 1;                                 // 0 All, 1 Split (the stream itself), 2 External sidechain
+        int stereo = 0;                                 // 0 Stereo, 1 Mid, 2 Side
+        std::array<bool, 2> threshAuto{ { true, true } };
+        std::array<float, 2> threshDb{ { -30.0f, -30.0f } };
+        std::array<bool, 2> attAuto{ { true, true } }, relAuto{ { true, true } };
+        std::array<float, 2> attackMs{ { 12.0f, 12.0f } }, releaseMs{ { 120.0f, 120.0f } };
+    };
+    struct Params { std::array<Node, kNodes> node{}; };
+
+    // The allowed region of a node (0..1) at frequency f. The plot draws the very same shape.
+    static double regionWeight(int type, double f0, double q, double f) noexcept {
+        const double x = std::log2(std::max(1.0, f) / std::max(1.0, f0));
+        const double qq = std::clamp(q, 0.1, 40.0);
+        if (type == 0) { const double bw = std::max(0.03, 0.64 / qq); const double t = x / bw; return std::exp(-t * t); }
+        const double s = 0.4 / std::clamp(qq, 0.25, 4.0);
+        const double e = std::exp(std::clamp(x / s, -40.0, 40.0));
+        return type == 1 ? 1.0 / (1.0 + e) : e / (1.0 + e);
+    }
+
+    // message thread
+    void prepare(double sampleRate) {
+        sr = sampleRate > 8000.0 ? sampleRate : 48000.0;
+        win.resize((size_t) kN); for (int i = 0; i < kN; ++i) win[(size_t) i] = std::sin(3.141592653589793 * ((double) i + 0.5) / (double) kN);
+        cosT.resize((size_t) kN / 2); sinT.resize((size_t) kN / 2);
+        for (int i = 0; i < kN / 2; ++i) { const double a = -6.283185307179586 * (double) i / (double) kN; cosT[(size_t) i] = std::cos(a); sinT[(size_t) i] = std::sin(a); }
+        rev.resize((size_t) kN); { int bits = 0; while ((1 << bits) < kN) ++bits; for (int i = 0; i < kN; ++i) { int r = 0; for (int b = 0; b < bits; ++b) if (i & (1 << b)) r |= 1 << (bits - 1 - b); rev[(size_t) i] = r; } }
+        for (auto* v : { &tl, &tr, &nl, &nr, &scLr, &scRr }) v->assign((size_t) kN, 0.0);
+        for (auto* v : { &accL, &accR }) v->assign((size_t) kAcc, 0.0);
+        for (auto* v : { &yL, &yR }) v->assign((size_t) kYRing, 0.0);
+        for (auto* v : { &xr, &xi, &yr, &yi, &zr, &zi }) v->assign((size_t) kN, 0.0);
+        for (auto* v : { &pA, &pB, &redTmp, &prefix, &prefix2 }) v->assign((size_t) kHalf + 2, 0.0);
+        for (auto* v : { &amt, &target }) v->assign((size_t) kHalf + 1, 0.0);
+        for (auto& s : spec) s.size();
+        for (auto& m : mag) for (auto& v : m) v.assign((size_t) kHalf + 1, 0.0);
+        for (auto& a : accRed) for (auto& v : a) v.assign((size_t) kHalf + 1, 0.0);
+        for (auto& v : gM) v.assign((size_t) kHalf + 1, 1.0);
+        for (auto& v : gS) v.assign((size_t) kHalf + 1, 1.0);
+        for (auto& n : state) for (auto& v : n) v.assign((size_t) kHalf + 1, 0.0);
+        for (auto& v : regionW) v.assign((size_t) kHalf + 1, 0.0f);
+        regionKey.fill({ { -1.0, -1.0, -1.0 } });
+        lowness.resize((size_t) kHalf + 1);
+        for (int k = 0; k <= kHalf; ++k) { const double f = std::max(1.0, (double) k * sr / (double) kN); lowness[(size_t) k] = (float) std::clamp(1.0 - std::log2(f / 100.0) / std::log2(40.0), 0.0, 1.0); }
+        reset();
+        prepared = true;
+    }
+    void reset() noexcept {
+        for (auto* v : { &tl, &tr, &nl, &nr, &scLr, &scRr, &accL, &accR, &yL, &yR }) std::fill(v->begin(), v->end(), 0.0);
+        for (auto& n : state) for (auto& v : n) std::fill(v.begin(), v.end(), 0.0);
+        for (auto& h : hot) h.fill(false);
+        w = 0; hopCount = 0; tmod = 0; wy = 0; scActive = false;
+        for (auto& c : curve) c.store(0.0f, std::memory_order_relaxed);
+    }
+
+    // live reading for the UI: the cut of one stream of one node in dB (>= 0) on 128 log-spaced points 20 Hz .. 20 kHz
+    float curveAt(int node, int stream, int i) const noexcept {
+        return curve[(size_t) ((std::clamp(node, 0, kNodes - 1) * 2 + std::clamp(stream, 0, 1)) * kCurvePts + std::clamp(i, 0, kCurvePts - 1))].load(std::memory_order_relaxed);
+    }
+
+    // audio thread: L / R in place (delayed by kLatency, plus the correction). t* / n* = the Transient / Tonal stream as they reach the output, sc* may be null
+    void process(double* L, double* R, const double* tL, const double* tR, const double* nL, const double* nR, const double* scL, const double* scR, int n, const Params& p) noexcept {
+        if (!prepared) return;
+        par = p; scActive = (scL != nullptr && scR != nullptr);
+        needSc = false;
+        if (scActive) for (const auto& nd : par.node) if (nd.active && nd.source == 2) { needSc = true; break; }
+        for (int i = 0; i < n; ++i) {
+            const double ly = std::isfinite(L[i]) ? L[i] : 0.0, ry = std::isfinite(R[i]) ? R[i] : 0.0;
+            yL[(size_t) wy] = ly; yR[(size_t) wy] = ry;
+            tl[(size_t) w] = std::isfinite(tL[i]) ? tL[i] : 0.0; tr[(size_t) w] = std::isfinite(tR[i]) ? tR[i] : 0.0;
+            nl[(size_t) w] = std::isfinite(nL[i]) ? nL[i] : 0.0; nr[(size_t) w] = std::isfinite(nR[i]) ? nR[i] : 0.0;
+            scLr[(size_t) w] = (scActive && std::isfinite(scL[i])) ? scL[i] : 0.0; scRr[(size_t) w] = (scActive && std::isfinite(scR[i])) ? scR[i] : 0.0;
+            if (++w >= kN) w = 0;
+            if (++tmod >= kAcc) tmod = 0;
+            if (++hopCount >= kHop) { hopCount = 0; frame(); }
+            const int ro = (tmod - 1 - kLatency + 2 * kAcc) % kAcc;
+            const int yo = (wy - kLatency + kYRing) & (kYRing - 1);
+            L[i] = yL[(size_t) yo] + accL[(size_t) ro]; R[i] = yR[(size_t) yo] + accR[(size_t) ro];
+            accL[(size_t) ro] = 0.0; accR[(size_t) ro] = 0.0;
+            wy = (wy + 1) & (kYRing - 1);
+        }
+    }
+
+private:
+    struct Spec {
+        std::vector<double> Lr, Li, Rr, Ri, Mr, Mi, Sr, Si;
+        void size() { for (auto* v : { &Lr, &Li, &Rr, &Ri, &Mr, &Mi, &Sr, &Si }) v->assign((size_t) kHalf + 1, 0.0); }
+    };
+
+    static double smooth01(double lo, double hi, double x) noexcept { const double t = std::clamp((x - lo) / (hi - lo), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+
+    void fft(std::vector<double>& re, std::vector<double>& im) noexcept {
+        for (int i = 0; i < kN; ++i) { const int j = rev[(size_t) i]; if (j > i) { std::swap(re[(size_t) i], re[(size_t) j]); std::swap(im[(size_t) i], im[(size_t) j]); } }
+        for (int len = 2; len <= kN; len <<= 1) {
+            const int half = len >> 1, step = kN / len;
+            for (int i = 0; i < kN; i += len) for (int k = 0; k < half; ++k) {
+                const double wr = cosT[(size_t) (k * step)], wi = sinT[(size_t) (k * step)];
+                const size_t a = (size_t) (i + k), b = a + (size_t) half;
+                const double tr2 = re[b] * wr - im[b] * wi, ti = re[b] * wi + im[b] * wr;
+                re[b] = re[a] - tr2; im[b] = im[a] - ti; re[a] += tr2; im[a] += ti;
+            }
+        }
+    }
+    // box smoothing in log frequency of v[0..kHalf]; octaves(k) is the full width at bin k. Works on a prefix sum, one pass
+    template <typename WidthFn> void smoothLog(std::vector<double>& v, std::vector<double>& pre, WidthFn octaves) noexcept {
+        pre[0] = 0.0; for (int k = 0; k <= kHalf; ++k) pre[(size_t) k + 1] = pre[(size_t) k] + v[(size_t) k];
+        for (int k = 1; k <= kHalf; ++k) {
+            const double bw = octaves(k);
+            int hw = (int) std::ceil((double) k * (std::exp2(0.5 * bw) - 1.0)); hw = std::max(1, std::min(hw, 400));
+            const int lo = std::max(1, k - hw), hi = std::min(kHalf, k + hw);
+            v[(size_t) k] = (pre[(size_t) hi + 1] - pre[(size_t) lo]) / (double) (hi - lo + 1);
+        }
+    }
+    // packed spectrum (L + iR) -> L, R, Mid, Side
+    void unpack(const std::vector<double>& re, const std::vector<double>& im, Spec& s) noexcept {
+        for (int k = 0; k <= kHalf; ++k) {
+            const int nk = (kN - k) & (kN - 1); const size_t a = (size_t) k, b = (size_t) nk;
+            const double lr = 0.5 * (re[a] + re[b]), li = 0.5 * (im[a] - im[b]), rr = 0.5 * (im[a] + im[b]), ri = -0.5 * (re[a] - re[b]);
+            s.Lr[a] = lr; s.Li[a] = li; s.Rr[a] = rr; s.Ri[a] = ri;
+            s.Mr[a] = 0.5 * (lr + rr); s.Mi[a] = 0.5 * (li + ri); s.Sr[a] = 0.5 * (lr - rr); s.Si[a] = 0.5 * (li - ri);
+        }
+    }
+    // magnitudes, set: 0 Transient, 1 Tonal, 2 both, 3 sidechain; ch: 0 total of L and R, 1 Mid, 2 Side. Computed once per frame when first asked for
+    const std::vector<double>& getMag(int set, int ch) noexcept {
+        auto& v = mag[(size_t) set][(size_t) ch];
+        if (haveMag[(size_t) set][(size_t) ch]) return v;
+        haveMag[(size_t) set][(size_t) ch] = true;
+        for (int k = 0; k <= kHalf; ++k) {
+            const size_t a = (size_t) k; double p = 0.0;
+            auto sq = [](double x) { return x * x; };
+            if (set == 2) {
+                const Spec& T = spec[0]; const Spec& N = spec[1];
+                if (ch == 0) p = sq(T.Lr[a] + N.Lr[a]) + sq(T.Li[a] + N.Li[a]) + sq(T.Rr[a] + N.Rr[a]) + sq(T.Ri[a] + N.Ri[a]);
+                else if (ch == 1) p = sq(T.Mr[a] + N.Mr[a]) + sq(T.Mi[a] + N.Mi[a]);
+                else p = sq(T.Sr[a] + N.Sr[a]) + sq(T.Si[a] + N.Si[a]);
+            } else {
+                const Spec& S = spec[(size_t) (set == 3 ? 2 : set)];
+                if (ch == 0) p = sq(S.Lr[a]) + sq(S.Li[a]) + sq(S.Rr[a]) + sq(S.Ri[a]);
+                else if (ch == 1) p = sq(S.Mr[a]) + sq(S.Mi[a]);
+                else p = sq(S.Sr[a]) + sq(S.Si[a]);
+            }
+            v[a] = std::sqrt(p);
+        }
+        return v;
+    }
+
+    // reference level: a full-scale sine gives a bin magnitude of about 0.318 * kN with this window
+    static constexpr double kRefDb = 62.3;
+
+    // amount 0..1 per bin of where this signal should be reduced. B != nullptr: competition with the sidechain
+    void amount(const std::vector<double>& A, const std::vector<double>* B, std::vector<double>& out, double d, bool tAuto, double tDb) noexcept {
+        for (int k = 0; k <= kHalf; ++k) pA[(size_t) k] = A[(size_t) k] * A[(size_t) k];
+        bool gate = true;
+        if (B != nullptr) {
+            for (int k = 0; k <= kHalf; ++k) pB[(size_t) k] = (*B)[(size_t) k] * (*B)[(size_t) k];
+            smoothLog(pA, prefix, [&](int k) { return (0.55 * lowness[(size_t) k] + 0.14 * (1.0 - lowness[(size_t) k])) * (1.6 - d); });
+            smoothLog(pB, prefix, [&](int k) { return (0.55 * lowness[(size_t) k] + 0.14 * (1.0 - lowness[(size_t) k])) * (1.6 - d); });
+            double aMax = -300.0, bMax = -300.0;
+            for (int k = 1; k <= kHalf; ++k) { pA[(size_t) k] = 10.0 * std::log10(pA[(size_t) k] + 1.0e-20); pB[(size_t) k] = 10.0 * std::log10(pB[(size_t) k] + 1.0e-20); aMax = std::max(aMax, pA[(size_t) k]); bMax = std::max(bMax, pB[(size_t) k]); }
+            gate = (aMax - kRefDb > -85.0) && (bMax - kRefDb > -85.0);
+            for (int k = 1; k <= kHalf; ++k) {
+                if (!gate) { redTmp[(size_t) k] = 0.0; continue; }
+                const double c = std::clamp((pB[(size_t) k] - pA[(size_t) k] + 6.0) / 12.0, 0.0, 1.0);
+                const double wa = smooth01(-50.0, -20.0, pA[(size_t) k] - aMax), wb = smooth01(-40.0, -15.0, pB[(size_t) k] - bMax);
+                redTmp[(size_t) k] = c * wa * wb;
+            }
+        } else {
+            for (int k = 0; k <= kHalf; ++k) pB[(size_t) k] = pA[(size_t) k];
+            smoothLog(pA, prefix, [&](int k) { return (0.30 * lowness[(size_t) k] + 0.09 * (1.0 - lowness[(size_t) k])) * (1.6 - d); });
+            // the broad shape is averaged in dB (a peak barely lifts it), the narrow one in power
+            for (int k = 1; k <= kHalf; ++k) pB[(size_t) k] = 10.0 * std::log10(pB[(size_t) k] + 1.0e-20);
+            smoothLog(pB, prefix, [&](int k) { return 1.6 * lowness[(size_t) k] + 0.9 * (1.0 - lowness[(size_t) k]); });
+            double aMax = -300.0;
+            for (int k = 1; k <= kHalf; ++k) { pA[(size_t) k] = 10.0 * std::log10(pA[(size_t) k] + 1.0e-20); aMax = std::max(aMax, pA[(size_t) k]); }
+            gate = (aMax - kRefDb > -85.0);
+            const double thr = 3.0 + 6.0 * d;
+            for (int k = 1; k <= kHalf; ++k) {
+                if (!gate) { redTmp[(size_t) k] = 0.0; continue; }
+                if (tAuto) {
+                    const double c = std::clamp((pA[(size_t) k] - pB[(size_t) k] - thr) / 6.0, 0.0, 1.0);
+                    redTmp[(size_t) k] = c * smooth01(-50.0, -20.0, pA[(size_t) k] - aMax);
+                } else {
+                    redTmp[(size_t) k] = std::clamp((pA[(size_t) k] - kRefDb - tDb) / 6.0, 0.0, 1.0);
+                }
+            }
+        }
+        redTmp[0] = 0.0;
+        // widen the peaks first (running maximum over half the smoothing width), then smooth: the cut keeps its depth and gets its width
+        for (int k = 1; k <= kHalf; ++k) {
+            const double bw = (0.60 * lowness[(size_t) k] + 0.12 * (1.0 - lowness[(size_t) k])) * (1.6 - 1.2 * d);
+            int h2 = (int) std::ceil((double) k * (std::exp2(0.25 * bw) - 1.0)); h2 = std::max(1, std::min(h2, 200));
+            double m = 0.0; for (int j = std::max(1, k - h2); j <= std::min(kHalf, k + h2); ++j) m = std::max(m, redTmp[(size_t) j]);
+            pA[(size_t) k] = m;
+        }
+        for (int k = 1; k <= kHalf; ++k) redTmp[(size_t) k] = pA[(size_t) k];
+        smoothLog(redTmp, prefix2, [&](int k) { return (0.60 * lowness[(size_t) k] + 0.12 * (1.0 - lowness[(size_t) k])) * (1.6 - 1.2 * d); });
+        for (int k = 0; k <= kHalf; ++k) out[(size_t) k] = std::clamp(redTmp[(size_t) k], 0.0, 1.0);
+    }
+
+    void frame() noexcept {
+        // anything to do? a node that is on (or still fading out)
+        bool any = false;
+        for (int ni = 0; ni < kNodes && !any; ++ni) if (par.node[(size_t) ni].active || hot[(size_t) ni][0] || hot[(size_t) ni][1]) any = true;
+        if (!any) { for (auto& c : curve) c.store(0.0f, std::memory_order_relaxed); return; }
+
+        int idx = w;
+        for (int i = 0; i < kN; ++i) {
+            const double wn = win[(size_t) i];
+            xr[(size_t) i] = tl[(size_t) idx] * wn; xi[(size_t) i] = tr[(size_t) idx] * wn;
+            yr[(size_t) i] = nl[(size_t) idx] * wn; yi[(size_t) i] = nr[(size_t) idx] * wn;
+            zr[(size_t) i] = scLr[(size_t) idx] * wn; zi[(size_t) i] = scRr[(size_t) idx] * wn;
+            if (++idx >= kN) idx = 0;
+        }
+        fft(xr, xi); fft(yr, yi); unpack(xr, xi, spec[0]); unpack(yr, yi, spec[1]);
+        if (needSc) { fft(zr, zi); unpack(zr, zi, spec[2]); }
+        for (auto& h : haveMag) h.fill(false);
+        for (auto& a : accRed) for (auto& v : a) std::fill(v.begin(), v.end(), 0.0);
+
+        const double hopSec = (double) kHop / sr;
+        bool anyRed = false;
+        for (int ni = 0; ni < kNodes; ++ni) {
+            const Node& nd = par.node[(size_t) ni];
+            // the region of the node (cached while type / frequency / Q stay the same)
+            if (nd.active) {
+                const std::array<double, 3>& key = regionKey[(size_t) ni];
+                if (key[0] != (double) nd.type || key[1] != (double) nd.freq || key[2] != (double) nd.q) {
+                    regionKey[(size_t) ni] = { { (double) nd.type, (double) nd.freq, (double) nd.q } };
+                    for (int k = 0; k <= kHalf; ++k) regionW[(size_t) ni][(size_t) k] = (float) regionWeight(nd.type, nd.freq, nd.q, std::max(1.0, (double) k * sr / (double) kN));
+                }
+            }
+            for (int s = 0; s < 2; ++s) {
+                auto& cur = state[(size_t) ni][(size_t) s];
+                const double depth = (nd.active && nd.range[(size_t) s] < -0.05f) ? -(double) nd.range[(size_t) s] : 0.0;
+                if (depth <= 0.0 && !hot[(size_t) ni][(size_t) s]) { zeroCurve(ni, s); continue; }
+                if (depth > 0.0) {
+                    const int ch = nd.stereo == 1 ? 1 : (nd.stereo == 2 ? 2 : 0);
+                    const double d = std::clamp((double) nd.detail, 0.0, 1.0);
+                    const bool ext = (nd.source == 2);
+                    if (ext && !needSc) { std::fill(target.begin(), target.end(), 0.0); }
+                    else {
+                        const int set = (nd.source == 1) ? s : 2;
+                        if (ext) amount(getMag(2, ch), &getMag(3, ch), amt, d, true, 0.0);
+                        else amount(getMag(set, ch), nullptr, amt, d, nd.threshAuto[(size_t) s], (double) nd.threshDb[(size_t) s]);
+                        for (int k = 0; k <= kHalf; ++k) target[(size_t) k] = depth * (double) regionW[(size_t) ni][(size_t) k] * amt[(size_t) k];
+                    }
+                } else std::fill(target.begin(), target.end(), 0.0);
+                // time smoothing: attack faster in the highs, release a little slower in the bass
+                bool alive = false;
+                for (int k = 1; k < kHalf; ++k) {
+                    const double lw = (double) lowness[(size_t) k];
+                    const double attMs = nd.attAuto[(size_t) s] ? 3.0 + 9.0 * lw : std::clamp((double) nd.attackMs[(size_t) s], 1.0, 250.0);
+                    const double relMs = nd.relAuto[(size_t) s] ? 120.0 * (0.7 + 0.8 * lw) : std::clamp((double) nd.releaseMs[(size_t) s], 5.0, 1500.0) * (0.8 + 0.4 * lw);
+                    const double aA = std::exp(-hopSec / (attMs * 0.001)), aR = std::exp(-hopSec / (std::max(1.0, relMs) * 0.001));
+                    double& c = cur[(size_t) k];
+                    c += (target[(size_t) k] - c) * (1.0 - (target[(size_t) k] > c ? aA : aR));
+                    if (c > 0.02) alive = true;
+                }
+                hot[(size_t) ni][(size_t) s] = alive || depth > 0.0;
+                if (!alive && depth <= 0.0) std::fill(cur.begin(), cur.end(), 0.0);
+                // accumulate into the stream's Mid / Side reductions
+                const bool toM = (nd.stereo != 2), toS = (nd.stereo != 1);
+                for (int k = 1; k < kHalf; ++k) {
+                    const double c = cur[(size_t) k];
+                    if (toM) accRed[(size_t) s][0][(size_t) k] += c;
+                    if (toS) accRed[(size_t) s][1][(size_t) k] += c;
+                }
+                if (alive) anyRed = true;
+                // display curve of this node and stream
+                for (int i = 0; i < kCurvePts; ++i) {
+                    const double f = 20.0 * std::pow(1000.0, (double) i / (double) (kCurvePts - 1));
+                    const int k = std::clamp((int) std::lround(f * (double) kN / sr), 1, kHalf - 1);
+                    curve[(size_t) ((ni * 2 + s) * kCurvePts + i)].store((float) cur[(size_t) k], std::memory_order_relaxed);
+                }
+            }
+        }
+        if (!anyRed) return;
+
+        // linear gains per stream, then the correction = what each stream loses
+        for (int s = 0; s < 2; ++s) for (int k = 0; k <= kHalf; ++k) {
+            const bool edge = (k == 0 || k == kHalf);
+            gM[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::min(accRed[(size_t) s][0][(size_t) k], 36.0) / 20.0);
+            gS[(size_t) s][(size_t) k] = edge ? 1.0 : std::pow(10.0, -std::min(accRed[(size_t) s][1][(size_t) k], 36.0) / 20.0);
+        }
+        for (int k = 0; k <= kHalf; ++k) {
+            const size_t a = (size_t) k;
+            const double tm = gM[0][a] - 1.0, nm = gM[1][a] - 1.0, ts = gS[0][a] - 1.0, ns = gS[1][a] - 1.0;
+            const double cMr = spec[0].Mr[a] * tm + spec[1].Mr[a] * nm, cMi = spec[0].Mi[a] * tm + spec[1].Mi[a] * nm;
+            const double cSr = spec[0].Sr[a] * ts + spec[1].Sr[a] * ns, cSi = spec[0].Si[a] * ts + spec[1].Si[a] * ns;
+            const double lr = cMr + cSr, li = cMi + cSi, rr = cMr - cSr, ri = cMi - cSi;
+            const size_t b = (size_t) ((kN - k) & (kN - 1));
+            xr[a] = lr - ri; xi[a] = li + rr;
+            if (k != 0 && k != kHalf) { xr[b] = lr + ri; xi[b] = -li + rr; }
+        }
+        // inverse FFT through the forward one: conjugate in, conjugate out
+        for (int i = 0; i < kN; ++i) xi[(size_t) i] = -xi[(size_t) i];
+        fft(xr, xi);
+        const double scale = 1.0 / ((double) kN * 2.0);
+        int o = (tmod - kN + kAcc) % kAcc;
+        for (int i = 0; i < kN; ++i) {
+            accL[(size_t) o] += xr[(size_t) i] * win[(size_t) i] * scale;
+            accR[(size_t) o] += -xi[(size_t) i] * win[(size_t) i] * scale;
+            if (++o >= kAcc) o = 0;
+        }
+    }
+    void zeroCurve(int ni, int s) noexcept { for (int i = 0; i < kCurvePts; ++i) curve[(size_t) ((ni * 2 + s) * kCurvePts + i)].store(0.0f, std::memory_order_relaxed); }
+
+    double sr = 48000.0; bool prepared = false, scActive = false, needSc = false; Params par;
+    std::vector<double> win, cosT, sinT, tl, tr, nl, nr, scLr, scRr, accL, accR, yL, yR, xr, xi, yr, yi, zr, zi, pA, pB, redTmp, prefix, prefix2, amt, target;
+    std::array<Spec, 3> spec;
+    std::array<std::array<std::vector<double>, 3>, 4> mag; std::array<std::array<bool, 3>, 4> haveMag{};
+    std::array<std::array<std::vector<double>, 2>, 2> accRed;
+    std::array<std::vector<double>, 2> gM, gS;
+    std::array<std::array<std::vector<double>, 2>, kNodes> state;
+    std::array<std::array<bool, 2>, kNodes> hot{};
+    std::array<std::vector<float>, kNodes> regionW; std::array<std::array<double, 3>, kNodes> regionKey{};
+    std::vector<float> lowness; std::vector<int> rev;
+    int w = 0, hopCount = 0, tmod = 0, wy = 0;
+    std::array<std::atomic<float>, (size_t) kNodes * 2 * kCurvePts> curve{};
+};
+
+}  // namespace fidiu

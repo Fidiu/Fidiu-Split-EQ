@@ -417,7 +417,7 @@ public:
         drawSection(g, tr("Reference", "Referin\310\233\304\203"), { 14, 68, 200, 16 }); drawLabel(g, "vs", { 14, 90, 40, 26 }); line(124);
         drawSection(g, tr("Response", "R\304\203spuns"), { 14, 130, 200, 16 });
         drawLabel(g, tr("Speed", "Vitez\304\203"), { 14, 150, 54, 24 }); drawLabel(g, "Tilt", { 14, 180, 54, 22 }); drawLabel(g, tr("Render", "Randare"), { 14, 210, 54, 24 });
-        if (renderWarn) { g.setColour(p.coral); g.setFont(ui(10.5f)); g.drawText(tr("GPU unavailable, CPU in use", "GPU indisponibil, se folose\310\231te CPU"), juce::Rectangle<int>(14, 236, getWidth() - 28, 14), juce::Justification::centredLeft); }
+        if (renderWarn) { g.setColour(p.coral); g.setFont(ui(10.5f)); g.drawText(tr("GPU switched off after a problem, CPU in use", "GPU oprit dup\304\203 o problem\304\203, se folose\310\231te CPU"), juce::Rectangle<int>(14, 236, getWidth() - 28, 14), juce::Justification::centredLeft); }
         g.setColour(p.amber); g.setFont(mono(11.0f)); g.drawText(juce::String(tilt.getValue(), 1) + " dB/oct", juce::Rectangle<int>(getWidth() - 12 - 76, 180, 76, 22), juce::Justification::centredRight);
         line(254);
     }

@@ -240,6 +240,7 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
     initCachedParams();
     apvts.addParameterListener("phaseMode", this);
     apvts.addParameterListener("umSpecOn", this);
+    for (int i = 0; i < fidiu::kNumBands; ++i) { const auto bp = "b" + juce::String(i + 1) + "_"; for (const char* suf : { "on", "type", "specOn" }) apvts.addParameterListener(bp + suf, this); }   // the spectral nodes report their latency
     initTrackedPresetParams();
     applyFactoryPreset(0);   // V2.1.0: start flat, no bands (Default)
     slotStateA = apvts.copyState();
@@ -281,6 +282,7 @@ FidiuSplitEQAudioProcessor::FidiuSplitEQAudioProcessor()
 FidiuSplitEQAudioProcessor::~FidiuSplitEQAudioProcessor() {
     apvts.removeParameterListener("phaseMode", this);
     apvts.removeParameterListener("umSpecOn", this);
+    for (int i = 0; i < fidiu::kNumBands; ++i) { const auto bp = "b" + juce::String(i + 1) + "_"; for (const char* suf : { "on", "type", "specOn" }) apvts.removeParameterListener(bp + suf, this); }
     cancelPendingUpdate();
     if (aliveToken) {
         aliveToken->store(false, std::memory_order_release);
@@ -545,6 +547,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout FidiuSplitEQAudioProcessor::
         params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fine", 1 }, n + "Follow Fine", juce::NormalisableRange<float>(-100.0f, 100.0f, 1.0f), 0.0f));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fLo", 1 }, n + "Follow Lower Limit", juce::NormalisableRange<float>(20.0f, 10000.0f, 0.1f, 0.3f), 20.0f));
         params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "fHi", 1 }, n + "Follow Upper Limit", juce::NormalisableRange<float>(20.0f, 10000.0f, 0.1f, 0.3f), 5000.0f));
+
+        // Spectral node (V3): the band cuts per frequency bin inside its region (frequency, Q, type); its Transient / Tonal gains (<= 0) become the Ranges
+        params.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ p + "specOn", 1 }, n + "Spectral", false));
+        params.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ p + "specDetail", 1 }, n + "Spectral Detail", juce::NormalisableRange<float>(0.0f, 100.0f, 1.0f), 55.0f));
     }
 
     return { params.begin(), params.end() };
@@ -640,6 +646,8 @@ void FidiuSplitEQAudioProcessor::applyFactoryPreset(int index) {
         setParamValue(p + "fine", static_cast<float>(b.followFine));
         setParamValue(p + "fLo", static_cast<float>(b.followLo));
         setParamValue(p + "fHi", static_cast<float>(b.followHi));
+        setParamValue(p + "specOn", 0.0f);
+        setParamValue(p + "specDetail", 55.0f);
     }
     if (anyFollow) setParamValue("pfRange", static_cast<float>(juce::jlimit(0, 2, preset.pfRange)));   // the detector range comes with the preset only when it uses Pitch Follow
 
@@ -679,7 +687,8 @@ void FidiuSplitEQAudioProcessor::initTrackedPresetParams() {
         "dynTonalOn", "dynTonalMode", "dynTonalRange", "dynTonalCeiling", "dynTonalThresh", "dynTonalRatio", "dynTonalAttack", "dynTonalRelease",
         "dynTonalRangeAuto", "dynTonalThreshAuto", "dynTonalRatioAuto", "dynTonalAttAuto", "dynTonalRelAuto",
         "scScope", "scSource",
-        "follow", "harm", "fine", "fLo", "fHi"
+        "follow", "harm", "fine", "fLo", "fHi",
+        "specOn", "specDetail"
     };
     for (int i = 0; i < fidiu::kNumBands; ++i) {
         const auto prefix = "b" + juce::String(i + 1) + "_";
@@ -776,6 +785,8 @@ void FidiuSplitEQAudioProcessor::initCachedParams() {
         b.fine               = apvts.getRawParameterValue(p + "fine");
         b.fLo                = apvts.getRawParameterValue(p + "fLo");
         b.fHi                = apvts.getRawParameterValue(p + "fHi");
+        b.specOn             = apvts.getRawParameterValue(p + "specOn");
+        b.specDetail         = apvts.getRawParameterValue(p + "specDetail");
     }
 }
 
@@ -1036,6 +1047,8 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     pitchTracker.prepare(currentSampleRate); pitchRunning = false;
     unmask.prepare(currentSampleRate);
     spectral.prepare(currentSampleRate); specWasOn = false;
+    nodeSpec.prepare(currentSampleRate); nsWasOn = false;
+    { const size_t nsCap = (size_t) std::max(16384, samplesPerBlock * 2); for (auto* v : { &nsTL, &nsTR, &nsNL, &nsNR }) v->assign(nsCap, 0.0); }
     followHave.fill(false); followLog.fill(0.0); followAmt.fill(1.0);
     for (auto& f : bandFollowFreq) f.store(0.0f, std::memory_order_relaxed);
     pitchF0.store(0.0f, std::memory_order_relaxed); pitchConf.store(0.0f, std::memory_order_relaxed);
@@ -1043,7 +1056,7 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
     phaseActive = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
     phaseFade = 1.0;
     for (auto& b : bands) b.setLinearPhase(phaseActive == 2);
-    setLatencySamples((phaseActive == 2 ? kLinearPhaseLatency : 0) + (isUnmaskSpectralOn() ? fidiu::SpectralUnmask::kLatency : 0));
+    setLatencySamples(totalLatencySamples(phaseActive));
     smoothBypassGain = 1.0;
     smoothBypassMix = (fidiu::GlobalTrackingBypassBus::state().load(std::memory_order_relaxed) || instanceBypass.load(std::memory_order_relaxed)) ? 1.0 : 0.0;
     smoothTransMasterLin = std::pow(10.0, static_cast<double>(loadParam(cachedGlobal.transMasterGain, 0.0f)) / 20.0);
@@ -1061,7 +1074,7 @@ void FidiuSplitEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPer
 
 void FidiuSplitEQAudioProcessor::handleAsyncUpdate() {
     const int m = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
-    setLatencySamples((m == 2 ? kLinearPhaseLatency : 0) + (isUnmaskSpectralOn() ? fidiu::SpectralUnmask::kLatency : 0));
+    setLatencySamples(totalLatencySamples(m));
 }
 
 bool FidiuSplitEQAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -1152,7 +1165,8 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
     const int phaseTarget = juce::jlimit(0, 2, static_cast<int>(loadParam(cachedGlobal.phaseMode, 0.0f)));
     const double phaseStep = 1.0 / std::max(16.0, 0.010 * srSafe);   // 10 ms mode-switch fade
     const bool specOn = isUnmaskSpectralOn();
-    if (trackingBypassed && smoothBypassMix >= 0.9999 && phaseActive == phaseTarget && phaseActive != 2 && !specOn) {
+    const bool nsWanted = nodeSpectralWanted() && nsTL.size() >= (size_t) numSamples;
+    if (trackingBypassed && smoothBypassMix >= 0.9999 && phaseActive == phaseTarget && phaseActive != 2 && !specOn && !nsWanted) {
         smoothBypassMix = 1.0;
 
         const auto* rL = buffer.getReadPointer(inIdxL);
@@ -1292,6 +1306,10 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         s.tonalPan = stereoLinked ? s.pan : static_cast<double>(loadParam(cb.nPan, 0.0f));
         s.tonalWidth = stereoLinked ? s.width : static_cast<double>(loadParam(cb.nWidth, 100.0f));
 
+        // Spectral node (V3): the band does not filter any more; its Transient / Tonal gains (<= 0) are the Ranges of the spectral engine and its dynamics are not used
+        const bool specBand = loadParam(cb.specOn, 0.0f) > 0.5f && s.type <= fidiu::FilterType::HighShelf;
+        const double specRangeT = std::min(0.0, static_cast<double>(loadParam(cb.tGain, 0.0f))), specRangeN = std::min(0.0, static_cast<double>(loadParam(cb.nGain, 0.0f)));
+
         // Independent Transient Dynamics channel
         fidiu::BandDynParams transDyn;
         transDyn.enabled = loadParam(cb.dynOn, 0.0f) > 0.5f;
@@ -1330,6 +1348,23 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         tonalDyn.releaseMs   = nRelAuto    ? std::clamp(18000.0 / std::max(60.0, s.freqHz), 70.0, 340.0)
                                            : static_cast<double>(loadParam(cb.dynTonalRelease, 180.0f));
 
+        {   // the spectral engine's view of this band
+            auto& nn = nsParams.node[i];
+            nn.active = specBand && s.enabled && (specRangeT < -0.05 || specRangeN < -0.05);
+            if (specBand) {
+                nn.type = static_cast<int>(s.type); nn.freq = static_cast<float>(s.freqHz); nn.q = loadParam(cb.q, 1.0f);
+                nn.range = { { static_cast<float>(specRangeT), static_cast<float>(specRangeN) } };
+                nn.detail = loadParam(cb.specDetail, 55.0f) * 0.01f;
+                nn.source = juce::jlimit(0, 2, static_cast<int>(loadParam(cb.scSource, 1.0f)));
+                nn.stereo = (s.stereoMode == fidiu::StereoMode::Mid) ? 1 : ((s.stereoMode == fidiu::StereoMode::Side) ? 2 : 0);
+                nn.threshAuto = { { tThreshAuto, nThreshAuto } };
+                nn.threshDb = { { static_cast<float>(transDyn.thresholdDb), static_cast<float>(tonalDyn.thresholdDb) } };
+                nn.attAuto = { { tAttAuto, nAttAuto } }; nn.relAuto = { { tRelAuto, nRelAuto } };
+                nn.attackMs = { { loadParam(cb.dynAttack, 12.0f), loadParam(cb.dynTonalAttack, 22.0f) } };
+                nn.releaseMs = { { loadParam(cb.dynRelease, 110.0f), loadParam(cb.dynTonalRelease, 180.0f) } };
+                s.transientGainDb = 0.0; s.tonalGainDb = 0.0; transDyn.enabled = false; tonalDyn.enabled = false;
+            }
+        }
         s.dynEnabled = transDyn.enabled || tonalDyn.enabled;
         if (s.enabled) {
             const bool isCutFilter = (s.type == fidiu::FilterType::LowCut || s.type == fidiu::FilterType::HighCut || s.type == fidiu::FilterType::Notch);
@@ -1529,6 +1564,11 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         const double rawProcR = tR * smoothAudTrans + nR * smoothAudTonal;
         const double dryRefL  = refTL * smoothAudTrans + refNL * smoothAudTonal;
         const double dryRefR  = refTR * smoothAudTrans + refNR * smoothAudTonal;
+        if (nsWanted) {   // spectral nodes: the two streams exactly as they are heard (audition, solo, output trim, bypass crossfade, mode-switch fade)
+            const double nsK = (1.0 - smoothBypassMix) * phaseFade * smoothOutLin;
+            nsTL[(size_t) n] = tL * smoothAudTrans * nsK; nsTR[(size_t) n] = tR * smoothAudTrans * nsK;
+            nsNL[(size_t) n] = nL * smoothAudTonal * nsK; nsNR[(size_t) n] = nR * smoothAudTonal * nsK;
+        }
 
         // Gain-compensated phase-aligned Delta subtraction: apply smoothOutLin AFTER subtraction
         // so Output trim scales Delta monitoring volume without breaking -inf dBFS null cancellation.
@@ -1589,6 +1629,13 @@ void FidiuSplitEQAudioProcessor::processBlock(juce::AudioBuffer<double>& buffer,
         const float pk = profUs[6].load(std::memory_order_relaxed);
         profUs[6].store(std::max((float) total, pk * 0.995f), std::memory_order_relaxed);   // peak, slow decay
         profBlock.store(numSamples, std::memory_order_relaxed);
+    }
+    // Spectral nodes: the finished output is delayed and the per-frequency correction of the Transient / Tonal streams is added (latency reported to the host)
+    if (nsWanted) {
+        if (!nsWasOn) { nodeSpec.reset(); nsWasOn = true; }
+        nodeSpec.process(buffer.getWritePointer(outIdxL), buffer.getWritePointer(outIdxR), nsTL.data(), nsTR.data(), nsNL.data(), nsNR.data(), hasSC ? scL : nullptr, hasSC ? scR : nullptr, numSamples, nsParams);
+    } else {
+        nsWasOn = false;
     }
     // Unmask Spectral: a per-frequency cut on the finished signal (it adds its own latency, reported to the host)
     if (specOn) {
