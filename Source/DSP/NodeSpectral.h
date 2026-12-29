@@ -230,11 +230,20 @@ private:
 #ifndef FIDIU_BASSDROP
 #define FIDIU_BASSDROP 0.5
 #endif
+#ifndef FIDIU_GLOB
+#define FIDIU_GLOB 1.0
+#endif
+#ifndef FIDIU_GLOB0
+#define FIDIU_GLOB0 15.0
+#endif
+#ifndef FIDIU_GLOBW
+#define FIDIU_GLOBW 25.0
+#endif
 #ifndef FIDIU_BASE
 #define FIDIU_BASE 0.12
 #endif
     // part of the Range applied to the whole region (the reference treats the band as a whole, the valleys too, and the peaks on top of that)
-    static constexpr double kPeakCeil = FIDIU_PEAK_CEIL, kFullFrom = FIDIU_FULL_FROM, kBase = FIDIU_BASE, kThr0 = FIDIU_THR0, kLowCeil = FIDIU_LOWCEIL, kBassFrom = FIDIU_BASSFROM, kBassTo = FIDIU_BASSTO, kLowBase = FIDIU_LOWBASE, kBump = FIDIU_BUMP, kBassDrop = FIDIU_BASSDROP;
+    static constexpr double kPeakCeil = FIDIU_PEAK_CEIL, kFullFrom = FIDIU_FULL_FROM, kBase = FIDIU_BASE, kThr0 = FIDIU_THR0, kLowCeil = FIDIU_LOWCEIL, kBassFrom = FIDIU_BASSFROM, kBassTo = FIDIU_BASSTO, kLowBase = FIDIU_LOWBASE, kBump = FIDIU_BUMP, kBassDrop = FIDIU_BASSDROP, kGlob = FIDIU_GLOB, kGlob0 = FIDIU_GLOB0, kGlobW = FIDIU_GLOBW;
 
     // amount 0..1 per bin of where this signal should be reduced. B != nullptr: competition with the sidechain
     void amount(const std::vector<double>& A, const std::vector<double>* B, std::vector<double>& out, double d, bool tAuto, double tDb, bool invert = false) noexcept {
@@ -265,6 +274,10 @@ private:
             gate = (aMax - kRefDb > -85.0);
             // a peak is taken from about 3-5 dB above the broad shape and is treated in full from about 12-15 dB (comb peaks of 12 dB and more are cut completely)
             const double thr = kThr0 + 4.0 * d;
+            // the overall level of the spectrum (mean of the narrow levels in dB over 60 Hz - 10 kHz, every octave counts the same): what stands far above it is treated even where it does not stand out locally (a sustained bass note)
+            double gRef = 0.0, gW = 0.0;
+            for (int k = 5; k <= 850 && k <= kHalf; ++k) { gRef += pA[(size_t) k] / (double) k; gW += 1.0 / (double) k; }
+            gRef /= std::max(1.0e-9, gW);
             for (int k = 1; k <= kHalf; ++k) {
                 if (!gate) { redTmp[(size_t) k] = 0.0; continue; }
                 if (tAuto) {
@@ -275,7 +288,8 @@ private:
                     const double bassW = smooth01(kBassFrom, kBassTo, (double) lowness[(size_t) k]);
                     const double lo2 = std::log2(std::max(1.0, (double) k * sr / (double) kN) / 320.0) / 0.45;
                     const double ceilK = std::clamp(kPeakCeil * (1.0 - kLowCeil * (double) lowness[(size_t) k]) + kBump * std::exp(-lo2 * lo2) - kBassDrop * bassW, 0.05, 1.0);
-                    const double c = ceilK * std::clamp((prom - thr) / 9.0, 0.0, 1.0) + (1.0 - ceilK) * smooth01(kFullFrom, kFullFrom + 16.0, prom);
+                    const double c0 = ceilK * std::clamp((prom - thr) / 9.0, 0.0, 1.0) + (1.0 - ceilK) * smooth01(kFullFrom, kFullFrom + 16.0, prom);
+                    const double c = std::max(c0, kGlob * smooth01(kGlob0, kGlob0 + kGlobW, pA[(size_t) k] - gRef));
                     const double broad = 0.12 * smooth01(-30.0, -6.0, pB[(size_t) k] - aMax);
                     redTmp[(size_t) k] = std::min(1.0, kBase * (1.0 - kLowBase * smooth01(kBassFrom, kBassTo, (double) lowness[(size_t) k])) + (1.0 - kBase) * (c + broad * (1.0 - c))) * smooth01(-100.0, -75.0, pA[(size_t) k] - kRefDb);
                 } else {
