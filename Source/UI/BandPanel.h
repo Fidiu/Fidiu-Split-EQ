@@ -377,6 +377,8 @@ private:
             if (h.type.getInt() > 2) setBandType(h, 0);
             if (std::abs(h.dynT.range.get()) < 0.05f && std::abs(h.dynN.range.get()) < 0.05f) { h.dynT.range.commit(-3.0f); h.dynN.range.commit(-3.0f); }
             h.dynT.on.commitBool(true); h.dynN.on.commitBool(true); h.specOn.commitBool(true); h.on.commitBool(true);
+            // the detector looks at the whole signal (like the reference); Split stays available in the source switch
+            if (h.scSource.getInt() == 1) h.scSource.commit(0.0f);
         } else { h.specOn.commitBool(false); h.scScope.commit((float) juce::jlimit(0, 1, scope)); }
         rebind(); layoutNow(); if (hooks.commit) hooks.commit(); repaint(); if (onLayoutChange) onLayoutChange();
     }

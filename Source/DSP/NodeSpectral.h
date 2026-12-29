@@ -240,17 +240,17 @@ private:
             }
         }
         redTmp[0] = 0.0;
-        // above ~280 Hz the cut is kept as narrow as the analysis: it follows each harmonic instead of one blob (Detail high = narrowest)
+        // at every frequency the cut is kept as narrow as the analysis: it follows each peak instead of one wide trench in the bass (Detail low = a little wider)
         const int fineCap = d < 0.35 ? 2 : 0;
         // widen the peaks first (running maximum over half the smoothing width), then smooth: the cut keeps its depth and gets its width
         for (int k = 1; k <= kHalf; ++k) {
             const double bw = (0.60 * lowness[(size_t) k] + 0.12 * (1.0 - lowness[(size_t) k])) * (1.6 - 1.2 * d);
-            int h2 = (int) std::ceil((double) k * (std::exp2(0.25 * bw) - 1.0)); h2 = std::max(k >= 24 ? 0 : 1, std::min(h2, k >= 24 ? fineCap : 200));
+            int h2 = (int) std::ceil((double) k * (std::exp2(0.25 * bw) - 1.0)); h2 = std::min(h2, fineCap);
             double m = 0.0; for (int j = std::max(1, k - h2); j <= std::min(kHalf, k + h2); ++j) m = std::max(m, redTmp[(size_t) j]);
             pA[(size_t) k] = m;
         }
         for (int k = 1; k <= kHalf; ++k) redTmp[(size_t) k] = pA[(size_t) k];
-        smoothLog(redTmp, prefix2, [&](int k) { return (0.60 * lowness[(size_t) k] + 0.12 * (1.0 - lowness[(size_t) k])) * (1.6 - 1.2 * d); }, fineCap + 1, 24);
+        smoothLog(redTmp, prefix2, [&](int k) { return (0.60 * lowness[(size_t) k] + 0.12 * (1.0 - lowness[(size_t) k])) * (1.6 - 1.2 * d); }, fineCap + 1, 1);
         for (int k = 0; k <= kHalf; ++k) out[(size_t) k] = std::clamp(redTmp[(size_t) k], 0.0, 1.0);
     }
 
