@@ -47,6 +47,11 @@ public:
     // The allowed region of a node (0..1) at frequency f. Its base is the real 12 dB/oct shape of the node (a Bell / shelf whose gain is the depth, divided by the depth); the slope
     // then reshapes the edges like the reference does: 12 dB/oct = that plain bell, higher = a flatter bottom and steeper sides (96 dB/oct is nearly a box), 6 = pointed.
     // With d = distance to the half-depth points, w = 1 / (1 + d^p), p = slope / 6 (so p = 2 gives back the plain bell exactly). The plot draws the very same shape.
+#ifndef FIDIU_SLOPE_K
+#define FIDIU_SLOPE_K 1.0
+#endif
+    // exponent of the edge: 12 dB/oct = 2 (the plain bell); each further 6 dB/oct adds FIDIU_SLOPE_K
+    static double slopeExponent(double slopeDb) noexcept { return slopeDb <= 12.0 ? slopeDb / 6.0 : 2.0 + (slopeDb - 12.0) / 6.0 * FIDIU_SLOPE_K; }
     static double regionWeight(int type, double f0, double q, int slope, double depthDb, double f) noexcept {
         static const int bSt1 = 1, sSt1 = 1; static const double bQs1 = 1.0, sSc1 = 1.0;
         static const double slopeDb[9] = { 6, 12, 18, 24, 36, 48, 30, 72, 96 };
@@ -61,7 +66,7 @@ public:
                            : sSt1 * 20.0 * std::log10(A * std::hypot(1.0 - A * x * x, r * x) / std::hypot(A - x * x, r * x));
         }
         const double w1 = std::clamp(db / G, 1.0e-9, 1.0);
-        const double d = std::sqrt((1.0 - w1) / w1), p = slopeDb[std::clamp(slope, 0, 8)] / 6.0;
+        const double d = std::sqrt((1.0 - w1) / w1), p = slopeExponent(slopeDb[std::clamp(slope, 0, 8)]);
         return 1.0 / (1.0 + std::pow(d, p));
     }
 
@@ -199,16 +204,22 @@ private:
     static constexpr double kRefDb = 62.3;
     // ceiling of an ordinary peak (0..1 of the Range) and the prominence (dB over the broad shape) from where a peak is treated in full
 #ifndef FIDIU_PEAK_CEIL
-#define FIDIU_PEAK_CEIL 0.5
+#define FIDIU_PEAK_CEIL 1.0
 #endif
 #ifndef FIDIU_FULL_FROM
 #define FIDIU_FULL_FROM 26.0
+#endif
+#ifndef FIDIU_THR0
+#define FIDIU_THR0 0.0
+#endif
+#ifndef FIDIU_LOWCEIL
+#define FIDIU_LOWCEIL 0.7
 #endif
 #ifndef FIDIU_BASE
 #define FIDIU_BASE 0.12
 #endif
     // part of the Range applied to the whole region (the reference treats the band as a whole, the valleys too, and the peaks on top of that)
-    static constexpr double kPeakCeil = FIDIU_PEAK_CEIL, kFullFrom = FIDIU_FULL_FROM, kBase = FIDIU_BASE;
+    static constexpr double kPeakCeil = FIDIU_PEAK_CEIL, kFullFrom = FIDIU_FULL_FROM, kBase = FIDIU_BASE, kThr0 = FIDIU_THR0, kLowCeil = FIDIU_LOWCEIL;
 
     // amount 0..1 per bin of where this signal should be reduced. B != nullptr: competition with the sidechain
     void amount(const std::vector<double>& A, const std::vector<double>* B, std::vector<double>& out, double d, bool tAuto, double tDb, bool invert = false) noexcept {
@@ -238,14 +249,16 @@ private:
             for (int k = 1; k <= kHalf; ++k) { pA[(size_t) k] = 10.0 * std::log10(pA[(size_t) k] + 1.0e-20); aMax = std::max(aMax, pA[(size_t) k]); }
             gate = (aMax - kRefDb > -85.0);
             // a peak is taken from about 3-5 dB above the broad shape and is treated in full from about 12-15 dB (comb peaks of 12 dB and more are cut completely)
-            const double thr = 2.5 + 4.0 * d;
+            const double thr = kThr0 + 4.0 * d;
             for (int k = 1; k <= kHalf; ++k) {
                 if (!gate) { redTmp[(size_t) k] = 0.0; continue; }
                 if (tAuto) {
                     // graded like a compressor with a ratio: the more a peak stands out, the more it is treated (it does not jump to the full Range at 6 dB); a loud broad area adds a little
                     const double prom = pA[(size_t) k] - pB[(size_t) k];
                     // an ordinary peak is treated only up to kPeakCeil of the Range (the reference does not dive to the bottom on every peak); only a very prominent one (a ringing resonance) goes to the full Range
-                    const double c = kPeakCeil * std::clamp((prom - thr) / 9.0, 0.0, 1.0) + (1.0 - kPeakCeil) * smooth01(kFullFrom, kFullFrom + 16.0, prom);
+                    // the bass keeps a lower ceiling: its peaks are wide and the reference leaves them nearly alone
+                    const double ceilK = kPeakCeil * (1.0 - kLowCeil * (double) lowness[(size_t) k]);
+                    const double c = ceilK * std::clamp((prom - thr) / 9.0, 0.0, 1.0) + (1.0 - ceilK) * smooth01(kFullFrom, kFullFrom + 16.0, prom);
                     const double broad = 0.12 * smooth01(-30.0, -6.0, pB[(size_t) k] - aMax);
                     redTmp[(size_t) k] = std::min(1.0, kBase + (1.0 - kBase) * (c + broad * (1.0 - c))) * smooth01(-100.0, -75.0, pA[(size_t) k] - kRefDb);
                 } else {

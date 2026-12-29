@@ -379,6 +379,8 @@ private:
             h.dynT.on.commitBool(true); h.dynN.on.commitBool(true); h.specOn.commitBool(true); h.on.commitBool(true);
             // the detector looks at the whole signal (like the reference); Split stays available in the source switch
             if (h.scSource.getInt() == 1) h.scSource.commit(0.0f);
+            // the threshold starts on Auto (a manual value left over from Dynamics would cut only the loudest peaks)
+            h.dynT.aThresh.commitBool(true); h.dynN.aThresh.commitBool(true);
         } else { h.specOn.commitBool(false); h.scScope.commit((float) juce::jlimit(0, 1, scope)); }
         rebind(); layoutNow(); if (hooks.commit) hooks.commit(); repaint(); if (onLayoutChange) onLayoutChange();
     }
