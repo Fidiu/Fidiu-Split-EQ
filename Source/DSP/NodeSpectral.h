@@ -197,6 +197,18 @@ private:
 
     // reference level: a full-scale sine gives a bin magnitude of about 0.318 * kN with this window
     static constexpr double kRefDb = 62.3;
+    // ceiling of an ordinary peak (0..1 of the Range) and the prominence (dB over the broad shape) from where a peak is treated in full
+#ifndef FIDIU_PEAK_CEIL
+#define FIDIU_PEAK_CEIL 0.5
+#endif
+#ifndef FIDIU_FULL_FROM
+#define FIDIU_FULL_FROM 26.0
+#endif
+#ifndef FIDIU_BASE
+#define FIDIU_BASE 0.12
+#endif
+    // part of the Range applied to the whole region (the reference treats the band as a whole, the valleys too, and the peaks on top of that)
+    static constexpr double kPeakCeil = FIDIU_PEAK_CEIL, kFullFrom = FIDIU_FULL_FROM, kBase = FIDIU_BASE;
 
     // amount 0..1 per bin of where this signal should be reduced. B != nullptr: competition with the sidechain
     void amount(const std::vector<double>& A, const std::vector<double>* B, std::vector<double>& out, double d, bool tAuto, double tDb, bool invert = false) noexcept {
@@ -231,9 +243,11 @@ private:
                 if (!gate) { redTmp[(size_t) k] = 0.0; continue; }
                 if (tAuto) {
                     // graded like a compressor with a ratio: the more a peak stands out, the more it is treated (it does not jump to the full Range at 6 dB); a loud broad area adds a little
-                    const double c = std::clamp((pA[(size_t) k] - pB[(size_t) k] - thr) / 9.0, 0.0, 1.0);
+                    const double prom = pA[(size_t) k] - pB[(size_t) k];
+                    // an ordinary peak is treated only up to kPeakCeil of the Range (the reference does not dive to the bottom on every peak); only a very prominent one (a ringing resonance) goes to the full Range
+                    const double c = kPeakCeil * std::clamp((prom - thr) / 9.0, 0.0, 1.0) + (1.0 - kPeakCeil) * smooth01(kFullFrom, kFullFrom + 16.0, prom);
                     const double broad = 0.12 * smooth01(-30.0, -6.0, pB[(size_t) k] - aMax);
-                    redTmp[(size_t) k] = std::min(1.0, c + broad * (1.0 - c)) * smooth01(-100.0, -75.0, pA[(size_t) k] - kRefDb);
+                    redTmp[(size_t) k] = std::min(1.0, kBase + (1.0 - kBase) * (c + broad * (1.0 - c))) * smooth01(-100.0, -75.0, pA[(size_t) k] - kRefDb);
                 } else {
                     redTmp[(size_t) k] = std::clamp((pA[(size_t) k] - kRefDb - tDb) / 14.0, 0.0, 1.0);
                 }
