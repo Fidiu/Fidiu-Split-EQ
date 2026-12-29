@@ -225,14 +225,15 @@ private:
             double aMax = -300.0;
             for (int k = 1; k <= kHalf; ++k) { pA[(size_t) k] = 10.0 * std::log10(pA[(size_t) k] + 1.0e-20); aMax = std::max(aMax, pA[(size_t) k]); }
             gate = (aMax - kRefDb > -85.0);
-            const double thr = 3.0 + 6.0 * d;
+            // a peak is taken from about 3-5 dB above the broad shape and is treated in full from about 12-15 dB (comb peaks of 12 dB and more are cut completely)
+            const double thr = 2.5 + 4.0 * d;
             for (int k = 1; k <= kHalf; ++k) {
                 if (!gate) { redTmp[(size_t) k] = 0.0; continue; }
                 if (tAuto) {
                     // graded like a compressor with a ratio: the more a peak stands out, the more it is treated (it does not jump to the full Range at 6 dB); a loud broad area adds a little
-                    const double c = std::clamp((pA[(size_t) k] - pB[(size_t) k] - thr) / 14.0, 0.0, 1.0);
+                    const double c = std::clamp((pA[(size_t) k] - pB[(size_t) k] - thr) / 9.0, 0.0, 1.0);
                     const double broad = 0.12 * smooth01(-30.0, -6.0, pB[(size_t) k] - aMax);
-                    redTmp[(size_t) k] = std::min(1.0, c + broad * (1.0 - c)) * smooth01(-50.0, -20.0, pA[(size_t) k] - aMax);
+                    redTmp[(size_t) k] = std::min(1.0, c + broad * (1.0 - c)) * smooth01(-100.0, -75.0, pA[(size_t) k] - kRefDb);
                 } else {
                     redTmp[(size_t) k] = std::clamp((pA[(size_t) k] - kRefDb - tDb) / 14.0, 0.0, 1.0);
                 }
