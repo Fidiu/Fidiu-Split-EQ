@@ -215,11 +215,26 @@ private:
 #ifndef FIDIU_LOWCEIL
 #define FIDIU_LOWCEIL 0.7
 #endif
+#ifndef FIDIU_BASSFROM
+#define FIDIU_BASSFROM 0.72
+#endif
+#ifndef FIDIU_BASSTO
+#define FIDIU_BASSTO 0.95
+#endif
+#ifndef FIDIU_LOWBASE
+#define FIDIU_LOWBASE 1.0
+#endif
+#ifndef FIDIU_BUMP
+#define FIDIU_BUMP 0.35
+#endif
+#ifndef FIDIU_BASSDROP
+#define FIDIU_BASSDROP 0.5
+#endif
 #ifndef FIDIU_BASE
 #define FIDIU_BASE 0.12
 #endif
     // part of the Range applied to the whole region (the reference treats the band as a whole, the valleys too, and the peaks on top of that)
-    static constexpr double kPeakCeil = FIDIU_PEAK_CEIL, kFullFrom = FIDIU_FULL_FROM, kBase = FIDIU_BASE, kThr0 = FIDIU_THR0, kLowCeil = FIDIU_LOWCEIL;
+    static constexpr double kPeakCeil = FIDIU_PEAK_CEIL, kFullFrom = FIDIU_FULL_FROM, kBase = FIDIU_BASE, kThr0 = FIDIU_THR0, kLowCeil = FIDIU_LOWCEIL, kBassFrom = FIDIU_BASSFROM, kBassTo = FIDIU_BASSTO, kLowBase = FIDIU_LOWBASE, kBump = FIDIU_BUMP, kBassDrop = FIDIU_BASSDROP;
 
     // amount 0..1 per bin of where this signal should be reduced. B != nullptr: competition with the sidechain
     void amount(const std::vector<double>& A, const std::vector<double>* B, std::vector<double>& out, double d, bool tAuto, double tDb, bool invert = false) noexcept {
@@ -257,10 +272,12 @@ private:
                     const double prom = pA[(size_t) k] - pB[(size_t) k];
                     // an ordinary peak is treated only up to kPeakCeil of the Range (the reference does not dive to the bottom on every peak); only a very prominent one (a ringing resonance) goes to the full Range
                     // the bass keeps a lower ceiling: its peaks are wide and the reference leaves them nearly alone
-                    const double ceilK = kPeakCeil * (1.0 - kLowCeil * (double) lowness[(size_t) k]);
+                    const double bassW = smooth01(kBassFrom, kBassTo, (double) lowness[(size_t) k]);
+                    const double lo2 = std::log2(std::max(1.0, (double) k * sr / (double) kN) / 320.0) / 0.45;
+                    const double ceilK = std::clamp(kPeakCeil * (1.0 - kLowCeil * (double) lowness[(size_t) k]) + kBump * std::exp(-lo2 * lo2) - kBassDrop * bassW, 0.05, 1.0);
                     const double c = ceilK * std::clamp((prom - thr) / 9.0, 0.0, 1.0) + (1.0 - ceilK) * smooth01(kFullFrom, kFullFrom + 16.0, prom);
                     const double broad = 0.12 * smooth01(-30.0, -6.0, pB[(size_t) k] - aMax);
-                    redTmp[(size_t) k] = std::min(1.0, kBase + (1.0 - kBase) * (c + broad * (1.0 - c))) * smooth01(-100.0, -75.0, pA[(size_t) k] - kRefDb);
+                    redTmp[(size_t) k] = std::min(1.0, kBase * (1.0 - kLowBase * smooth01(kBassFrom, kBassTo, (double) lowness[(size_t) k])) + (1.0 - kBase) * (c + broad * (1.0 - c))) * smooth01(-100.0, -75.0, pA[(size_t) k] - kRefDb);
                 } else {
                     redTmp[(size_t) k] = std::clamp((pA[(size_t) k] - kRefDb - tDb) / 14.0, 0.0, 1.0);
                 }
