@@ -55,7 +55,7 @@ public:
     static double regionWeight(int type, double f0, double q, int slope, double depthDb, double f) noexcept {
         static const int bSt1 = 1, sSt1 = 1; static const double bQs1 = 1.0, sSc1 = 1.0;
         static const double slopeDb[9] = { 6, 12, 18, 24, 36, 48, 30, 72, 96 };
-        const double G = std::clamp(std::abs(depthDb), 3.0, 30.0), x = std::max(1.0, f) / std::max(1.0, f0), qq = std::clamp(q, 0.1, 40.0);
+        const double G = std::clamp(std::abs(depthDb), 3.0, 30.0), x = std::max(1.0, f) / std::max(1.0, f0), qq = std::clamp(q, 0.03, 40.0);
         double db = 0.0;
         if (type == 0) {
             const double qe = std::clamp(qq * bQs1, 0.03, 40.0), A = std::pow(10.0, G / (40.0 * bSt1));
