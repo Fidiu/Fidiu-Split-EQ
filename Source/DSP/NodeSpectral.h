@@ -24,7 +24,7 @@ namespace fidiu {
 
 class NodeSpectral {
 public:
-    static constexpr int kN = 4096, kHop = 1024, kHalf = kN / 2, kLatency = kN, kAcc = 2 * kN, kYRing = 8192, kNodes = 24, kCurvePts = 256;
+    static constexpr int kN = 4096, kHop = 1024, kHalf = kN / 2, kLatency = kN, kAcc = 2 * kN, kYRing = 8192, kNodes = 24, kCurvePts = 768;
     static constexpr double kMaxBoost = 30.0;
 
     struct Node {
@@ -148,14 +148,19 @@ private:
         }
     }
     // box smoothing in log frequency of v[0..kHalf]; octaves(k) is the full width at bin k. Works on a prefix sum, one pass
-    template <typename WidthFn> void smoothLog(std::vector<double>& v, std::vector<double>& pre, WidthFn octaves) noexcept {
+    template <typename WidthFn> void smoothLog(std::vector<double>& v, std::vector<double>& pre, WidthFn octaves, int capAbove = 400, int capFrom = 24) noexcept {
         pre[0] = 0.0; for (int k = 0; k <= kHalf; ++k) pre[(size_t) k + 1] = pre[(size_t) k] + v[(size_t) k];
         for (int k = 1; k <= kHalf; ++k) {
             const double bw = octaves(k);
-            int hw = (int) std::ceil((double) k * (std::exp2(0.5 * bw) - 1.0)); hw = std::max(1, std::min(hw, 400));
+            int hw = (int) std::ceil((double) k * (std::exp2(0.5 * bw) - 1.0)); hw = std::max(1, std::min(hw, k >= capFrom ? capAbove : 400));
             const int lo = std::max(1, k - hw), hi = std::min(kHalf, k + hw);
             v[(size_t) k] = (pre[(size_t) hi + 1] - pre[(size_t) lo]) / (double) (hi - lo + 1);
         }
+    }
+    // power average over +-hw bins (hw small): keeps the fine structure of the spectrum
+    void smoothNarrow(std::vector<double>& v, std::vector<double>& pre, int hw) noexcept {
+        pre[0] = 0.0; for (int k = 0; k <= kHalf; ++k) pre[(size_t) k + 1] = pre[(size_t) k] + v[(size_t) k];
+        for (int k = 1; k <= kHalf; ++k) { const int lo = std::max(1, k - hw), hi = std::min(kHalf, k + hw); v[(size_t) k] = (pre[(size_t) hi + 1] - pre[(size_t) lo]) / (double) (hi - lo + 1); }
     }
     // packed spectrum (L + iR) -> L, R, Mid, Side
     void unpack(const std::vector<double>& re, const std::vector<double>& im, Spec& s) noexcept {
@@ -212,7 +217,8 @@ private:
             }
         } else {
             for (int k = 0; k <= kHalf; ++k) pB[(size_t) k] = pA[(size_t) k];
-            smoothLog(pA, prefix, [&](int k) { return (0.30 * lowness[(size_t) k] + 0.09 * (1.0 - lowness[(size_t) k])) * (1.6 - d); });
+            // narrow shape: only a few bins, so every harmonic of a comb is resolved (a wider window would average a whole period away)
+            smoothNarrow(pA, prefix, d < 0.35 ? 2 : 1);
             // the broad shape is averaged in dB (a peak barely lifts it), the narrow one in power
             for (int k = 1; k <= kHalf; ++k) pB[(size_t) k] = 10.0 * std::log10(pB[(size_t) k] + 1.0e-20);
             smoothLog(pB, prefix, [&](int k) { return 1.6 * lowness[(size_t) k] + 0.9 * (1.0 - lowness[(size_t) k]); });
@@ -233,15 +239,17 @@ private:
             }
         }
         redTmp[0] = 0.0;
+        // above ~280 Hz the cut is kept as narrow as the analysis: it follows each harmonic instead of one blob (Detail high = narrowest)
+        const int fineCap = d < 0.35 ? 2 : 0;
         // widen the peaks first (running maximum over half the smoothing width), then smooth: the cut keeps its depth and gets its width
         for (int k = 1; k <= kHalf; ++k) {
             const double bw = (0.60 * lowness[(size_t) k] + 0.12 * (1.0 - lowness[(size_t) k])) * (1.6 - 1.2 * d);
-            int h2 = (int) std::ceil((double) k * (std::exp2(0.25 * bw) - 1.0)); h2 = std::max(1, std::min(h2, 200));
+            int h2 = (int) std::ceil((double) k * (std::exp2(0.25 * bw) - 1.0)); h2 = std::max(k >= 24 ? 0 : 1, std::min(h2, k >= 24 ? fineCap : 200));
             double m = 0.0; for (int j = std::max(1, k - h2); j <= std::min(kHalf, k + h2); ++j) m = std::max(m, redTmp[(size_t) j]);
             pA[(size_t) k] = m;
         }
         for (int k = 1; k <= kHalf; ++k) redTmp[(size_t) k] = pA[(size_t) k];
-        smoothLog(redTmp, prefix2, [&](int k) { return (0.60 * lowness[(size_t) k] + 0.12 * (1.0 - lowness[(size_t) k])) * (1.6 - 1.2 * d); });
+        smoothLog(redTmp, prefix2, [&](int k) { return (0.60 * lowness[(size_t) k] + 0.12 * (1.0 - lowness[(size_t) k])) * (1.6 - 1.2 * d); }, fineCap + 1, 24);
         for (int k = 0; k <= kHalf; ++k) out[(size_t) k] = std::clamp(redTmp[(size_t) k], 0.0, 1.0);
     }
 
@@ -337,7 +345,7 @@ private:
                         const double kf = std::clamp(f * (double) kN / sr, 1.0, (double) kHalf - 2.0); const int k0 = (int) kf; const double fr = kf - (double) k0;
                         dst[i] = (float) (cur[(size_t) k0] * (1.0 - fr) + cur[(size_t) (k0 + 1)] * fr);
                     }
-                    for (int pass = 0; pass < 3; ++pass) {
+                    for (int pass = 0; pass < 1; ++pass) {
                         float prev = dst[0];
                         for (int i = 1; i < kCurvePts - 1; ++i) { const float cv = dst[i]; dst[i] = 0.25f * prev + 0.5f * cv + 0.25f * dst[i + 1]; prev = cv; }
                     }
