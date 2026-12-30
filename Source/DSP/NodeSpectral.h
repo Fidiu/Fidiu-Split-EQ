@@ -47,21 +47,24 @@ public:
     // The allowed region of a node (0..1) at frequency f. Its base is the real 12 dB/oct shape of the node (a Bell / shelf whose gain is the depth, divided by the depth); the slope
     // then reshapes the edges like the reference does: 12 dB/oct = that plain bell, higher = a flatter bottom and steeper sides (96 dB/oct is nearly a box), 6 = pointed.
     // With d = distance to the half-depth points, w = 1 / (1 + d^p), p = slope / 6 (so p = 2 gives back the plain bell exactly). The plot draws the very same shape.
+#ifndef FIDIU_QSCALE
+#define FIDIU_QSCALE 0.7
+#endif
 #ifndef FIDIU_SLOPE_K
 #define FIDIU_SLOPE_K 1.0
 #endif
     // exponent of the edge: 12 dB/oct = 2 (the plain bell); each further 6 dB/oct adds FIDIU_SLOPE_K
     static double slopeExponent(double slopeDb) noexcept { return slopeDb <= 12.0 ? slopeDb / 6.0 : 2.0 + (slopeDb - 12.0) / 6.0 * FIDIU_SLOPE_K; }
     static double regionWeight(int type, double f0, double q, int slope, double depthDb, double f) noexcept {
-        static const int bSt1 = 1, sSt1 = 1; static const double bQs1 = 1.0, sSc1 = 1.0;
+        static const int bSt1 = 1, sSt1 = 1; static const double bQs1 = FIDIU_QSCALE, sSc1 = FIDIU_QSCALE;
         static const double slopeDb[9] = { 6, 12, 18, 24, 36, 48, 30, 72, 96 };
         const double G = std::clamp(std::abs(depthDb), 3.0, 30.0), x = std::max(1.0, f) / std::max(1.0, f0), qq = std::clamp(q, 0.03, 40.0);
         double db = 0.0;
         if (type == 0) {
-            const double qe = std::clamp(qq * bQs1, 0.03, 40.0), A = std::pow(10.0, G / (40.0 * bSt1));
+            const double qe = std::clamp(qq * bQs1, 0.01, 40.0), A = std::pow(10.0, G / (40.0 * bSt1));
             db = bSt1 * 20.0 * std::log10(std::hypot(1.0 - x * x, x * A / qe) / std::hypot(1.0 - x * x, x / (A * qe)));
         } else {
-            const double qe = std::clamp(qq * sSc1, 0.03, 40.0), A = std::pow(10.0, G / (40.0 * sSt1)), r = std::sqrt(A) / qe;
+            const double qe = std::clamp(qq * sSc1, 0.01, 40.0), A = std::pow(10.0, G / (40.0 * sSt1)), r = std::sqrt(A) / qe;
             db = type == 1 ? sSt1 * 20.0 * std::log10(A * std::hypot(A - x * x, r * x) / std::hypot(1.0 - A * x * x, r * x))
                            : sSt1 * 20.0 * std::log10(A * std::hypot(1.0 - A * x * x, r * x) / std::hypot(A - x * x, r * x));
         }
@@ -239,11 +242,17 @@ private:
 #ifndef FIDIU_GLOBW
 #define FIDIU_GLOBW 25.0
 #endif
+#ifndef FIDIU_GLOBF0
+#define FIDIU_GLOBF0 40.0
+#endif
+#ifndef FIDIU_GLOBF1
+#define FIDIU_GLOBF1 140.0
+#endif
 #ifndef FIDIU_BASE
 #define FIDIU_BASE 0.12
 #endif
     // part of the Range applied to the whole region (the reference treats the band as a whole, the valleys too, and the peaks on top of that)
-    static constexpr double kPeakCeil = FIDIU_PEAK_CEIL, kFullFrom = FIDIU_FULL_FROM, kBase = FIDIU_BASE, kThr0 = FIDIU_THR0, kLowCeil = FIDIU_LOWCEIL, kBassFrom = FIDIU_BASSFROM, kBassTo = FIDIU_BASSTO, kLowBase = FIDIU_LOWBASE, kBump = FIDIU_BUMP, kBassDrop = FIDIU_BASSDROP, kGlob = FIDIU_GLOB, kGlob0 = FIDIU_GLOB0, kGlobW = FIDIU_GLOBW;
+    static constexpr double kPeakCeil = FIDIU_PEAK_CEIL, kFullFrom = FIDIU_FULL_FROM, kBase = FIDIU_BASE, kThr0 = FIDIU_THR0, kLowCeil = FIDIU_LOWCEIL, kBassFrom = FIDIU_BASSFROM, kBassTo = FIDIU_BASSTO, kLowBase = FIDIU_LOWBASE, kBump = FIDIU_BUMP, kBassDrop = FIDIU_BASSDROP, kGlob = FIDIU_GLOB, kGlob0 = FIDIU_GLOB0, kGlobW = FIDIU_GLOBW, kGlobF0 = FIDIU_GLOBF0, kGlobF1 = FIDIU_GLOBF1;
 
     // amount 0..1 per bin of where this signal should be reduced. B != nullptr: competition with the sidechain
     void amount(const std::vector<double>& A, const std::vector<double>* B, std::vector<double>& out, double d, bool tAuto, double tDb, bool invert = false) noexcept {
@@ -289,7 +298,8 @@ private:
                     const double lo2 = std::log2(std::max(1.0, (double) k * sr / (double) kN) / 320.0) / 0.45;
                     const double ceilK = std::clamp(kPeakCeil * (1.0 - kLowCeil * (double) lowness[(size_t) k]) + kBump * std::exp(-lo2 * lo2) - kBassDrop * bassW, 0.05, 1.0);
                     const double c0 = ceilK * std::clamp((prom - thr) / 9.0, 0.0, 1.0) + (1.0 - ceilK) * smooth01(kFullFrom, kFullFrom + 16.0, prom);
-                    const double c = std::max(c0, kGlob * smooth01(kGlob0, kGlob0 + kGlobW, pA[(size_t) k] - gRef));
+                    const double fHz = (double) k * sr / (double) kN;
+                    const double c = std::max(c0, kGlob * smooth01(kGlobF0, kGlobF1, fHz) * smooth01(kGlob0, kGlob0 + kGlobW, pA[(size_t) k] - gRef));
                     const double broad = 0.12 * smooth01(-30.0, -6.0, pB[(size_t) k] - aMax);
                     redTmp[(size_t) k] = std::min(1.0, kBase * (1.0 - kLowBase * smooth01(kBassFrom, kBassTo, (double) lowness[(size_t) k])) + (1.0 - kBase) * (c + broad * (1.0 - c))) * smooth01(-100.0, -75.0, pA[(size_t) k] - kRefDb);
                 } else {
