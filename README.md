@@ -11,6 +11,7 @@
 ## V3.0.0 - what's new
 - **Unmask** (external sidechain): Nodes mode places dynamic bands where another track masks this one; Spectral mode cuts per frequency on the whole signal. Respects manual adjustments, live Max bands.
 - **Spectral nodes**: a band can be switched to Spectral (Broadband | In-Band | Spectral). It cuts live, per frequency, only inside its own region (Freq + Q); the two gains become the Ranges of the Transient and Tonal streams; Detail sets selectivity. Adds latency while at least one node is Spectral.
+- **Spectral detection** (Auto threshold, source All by default): finds peaks and sustained loud regions per frequency, at any width of the node (Q down to 0.03); tuned against measurements on bass and synth material.
 - **Pitch Follow**: a band follows the note that is playing (with harmonics and limits).
 - **GPU safety**: stricter check at every start; at the first sign of trouble the GPU switches itself off until you choose it again in Analyzer > Render.
 - Linear-Phase warning, new per-band parameters appended (old projects load unchanged).
